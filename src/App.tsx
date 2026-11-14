@@ -12,10 +12,12 @@ import { SessionsView } from './components/views/SessionsView';
 import { SquadOverviewView } from './components/views/SquadOverviewView';
 import { TrainingPlansView } from './components/views/TrainingPlansView';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import type { AthleteProfile, BenchmarkType, TrainingSession } from './types/climbing';
 
 function WorkspaceApp() {
   const { authReady, user, userAccount, team, athletes } = useAuth();
+  const { t } = useLanguage();
   const isCoach = userAccount?.role === 'coach';
 
   const [activeSection, setActiveSection] = useState<NavSection>('overview');
@@ -45,7 +47,7 @@ function WorkspaceApp() {
   if (!authReady) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <div className="text-xs font-medium text-slate-500">Loading Cruxline workspace...</div>
+        <div className="text-xs font-medium text-slate-500">{t('loadingWorkspace')}</div>
       </div>
     );
   }
@@ -57,16 +59,16 @@ function WorkspaceApp() {
   const selectedAthlete = athletes.find((a) => a.id === selectedAthleteId) || null;
 
   const sectionLabels: Record<NavSection, string> = {
-    overview: 'Squad Overview',
-    progress: isCoach ? 'Progress Dashboard' : 'My Progress',
-    athletes: 'Athletes',
-    sessions: 'Session Logs',
-    benchmarks: 'Benchmarks',
-    plans: isCoach ? 'Training Plans' : 'My Training',
+    overview: t('navOverview'),
+    progress: isCoach ? t('navProgressCoach') : t('navProgressAthlete'),
+    athletes: t('navAthletes'),
+    sessions: t('navSessions'),
+    benchmarks: t('navBenchmarks'),
+    plans: isCoach ? t('navPlansCoach') : t('navPlansAthlete'),
   };
 
   const breadcrumbs = [
-    team?.name || 'Cruxline',
+    team?.name || t('brand'),
     sectionLabels[activeSection],
     ...(activeSection === 'athletes' && selectedAthlete ? [selectedAthlete.name] : []),
   ];
@@ -195,8 +197,10 @@ function WorkspaceApp() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <WorkspaceApp />
-    </AuthProvider>
+    <LanguageProvider>
+      <AuthProvider>
+        <WorkspaceApp />
+      </AuthProvider>
+    </LanguageProvider>
   );
 }

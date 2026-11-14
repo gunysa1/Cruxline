@@ -1,6 +1,7 @@
 import React from 'react';
 import { Menu, Plus, UserPlus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 
 interface TopBarProps {
   breadcrumbs: string[];
@@ -16,6 +17,7 @@ export function TopBar({
   onOpenAddAthlete,
 }: TopBarProps) {
   const { userAccount } = useAuth();
+  const { t } = useLanguage();
   const isCoach = userAccount?.role === 'coach';
 
   return (
@@ -24,7 +26,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenMobileMenu}
-          className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+          className="lg:hidden p-2 -ms-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
           aria-label="Open navigation"
         >
           <Menu className="w-5 h-5" />
@@ -61,7 +63,7 @@ export function TopBar({
             className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <UserPlus className="w-3.5 h-3.5" />
-            <span>Add Athlete</span>
+            <span>{t('addAthlete')}</span>
           </button>
         )}
         <button
@@ -70,7 +72,7 @@ export function TopBar({
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>Log Session</span>
+          <span>{t('logSession')}</span>
         </button>
       </div>
     </header>

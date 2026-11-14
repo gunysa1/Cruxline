@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, CheckCircle2, KeyRound, Mountain, ShieldCheck, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import {
   claimAthleteInvite,
   createCoachTeamWorkspace,
@@ -10,8 +11,11 @@ import type { GradeScale, Invite } from '../types/climbing';
 
 export function AuthGate() {
   const { user, signInWithGoogle, signOut, refreshAccount } = useAuth();
+  const { lang, setLang, t } = useLanguage();
   const [roleTab, setRoleTab] = useState<'coach' | 'athlete'>('coach');
-  const [teamName, setTeamName] = useState('Granite Comp Squad');
+  const [teamName, setTeamName] = useState(
+    lang === 'he' ? 'נבחרת הטיפוס התחרותית' : 'Granite Comp Squad'
+  );
   const [coachName, setCoachName] = useState(user?.displayName || '');
   const [gradeScale, setGradeScale] = useState<GradeScale>('v_scale');
 
@@ -28,7 +32,7 @@ export function AuthGate() {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
+      setError(err instanceof Error ? err.message : t('errGoogleSignIn'));
     } finally {
       setBusy(false);
     }
@@ -49,7 +53,7 @@ export function AuthGate() {
       });
       await refreshAccount();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create team workspace.');
+      setError(err instanceof Error ? err.message : t('errCreateTeam'));
     } finally {
       setBusy(false);
     }
@@ -59,22 +63,34 @@ export function AuthGate() {
     setError(null);
     setInvitePreview(null);
     if (!inviteCode.trim()) {
-      setError('Enter the invite code provided by your coach.');
+      setError(
+        lang === 'he'
+          ? 'הזן את קוד ההזמנה שקיבלת מהמאמן.'
+          : 'Enter the invite code provided by your coach.'
+      );
       return;
     }
     setBusy(true);
     try {
       const found = await lookupInviteCode(inviteCode);
       if (!found) {
-        setError('No athlete invite found for that code. Check spelling and try again.');
+        setError(
+          lang === 'he'
+            ? 'קוד הזמנה לא נמצא. בדוק את האיות ונסה שוב.'
+            : 'No athlete invite found for that code. Check spelling and try again.'
+        );
       } else if (found.claimedByUid && found.claimedByUid !== user?.uid) {
-        setError('This invite code has already been claimed by another athlete.');
+        setError(
+          lang === 'he'
+            ? 'קוד הזמנה זה כבר מומש על ידי חשבון ספורטאי אחר.'
+            : 'This invite code has already been claimed by another athlete.'
+        );
       } else {
         setInvitePreview(found);
         if (!athleteDisplayName) setAthleteDisplayName(found.athleteName);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to verify invite code.');
+      setError(err instanceof Error ? err.message : t('errVerifyInvite'));
     } finally {
       setBusy(false);
     }
@@ -94,7 +110,7 @@ export function AuthGate() {
       });
       await refreshAccount();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to claim athlete profile.');
+      setError(err instanceof Error ? err.message : t('errClaimAthlete'));
     } finally {
       setBusy(false);
     }
@@ -105,31 +121,50 @@ export function AuthGate() {
       <div className="max-w-4xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
         <div className="lg:col-span-5 bg-slate-900 text-white rounded-xl p-8 flex flex-col justify-between">
           <div>
-            <div className="flex items-center gap-2.5 text-white">
-              <Mountain className="w-6 h-6 text-blue-400" />
-              <span className="font-display text-xl font-semibold tracking-tight">Cruxline</span>
+            <div className="flex items-center justify-between gap-2.5 text-white">
+              <div className="flex items-center gap-2.5">
+                <Mountain className="w-6 h-6 text-blue-400" />
+                <span className="font-display text-xl font-semibold tracking-tight">{t('brand')}</span>
+              </div>
+              <div className="flex items-center gap-1 p-0.5 bg-slate-800 rounded-md">
+                <button
+                  type="button"
+                  onClick={() => setLang('en')}
+                  className={`px-2 py-1 text-[11px] font-medium rounded cursor-pointer ${
+                    lang === 'en' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang('he')}
+                  className={`px-2 py-1 text-[11px] font-medium rounded cursor-pointer ${
+                    lang === 'he' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  עברית
+                </button>
+              </div>
             </div>
             <h1 className="font-display text-3xl font-semibold tracking-tight mt-8 text-balance leading-tight">
-              Precision bouldering telemetry for your competitive squad.
+              {t('authHeroTitle')}
             </h1>
-            <p className="text-slate-300 text-sm leading-relaxed mt-4">
-              Manage individual climber profiles, monitor acute-to-chronic RPE workload, track
-              fingerboard strength benchmarks, and prescribe weekly mesocycles in one shared portal.
-            </p>
+            <p className="text-slate-300 text-sm leading-relaxed mt-4">{t('authHeroDesc')}</p>
           </div>
 
           <div className="mt-10 pt-6 border-t border-slate-800 space-y-3 text-xs text-slate-300">
             <div className="flex items-center gap-2.5">
               <Users className="w-4 h-4 text-blue-400 shrink-0" />
-              <span>Coach command center for up to 10+ squad athletes</span>
+              <span>{t('authBullet1')}</span>
             </div>
             <div className="flex items-center gap-2.5">
               <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0" />
-              <span>Role-isolated athlete portal via invite codes</span>
+              <span>{t('authBullet2')}</span>
             </div>
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-blue-400 shrink-0" />
-              <span>Dual V-Scale &amp; Font grade tracking with sRPE load</span>
+              <span>{t('authBullet3')}</span>
             </div>
           </div>
         </div>
@@ -138,12 +173,9 @@ export function AuthGate() {
           {!user ? (
             <div>
               <h2 className="font-display text-2xl font-semibold text-slate-900">
-                Sign in to your workspace
+                {t('signInTitle')}
               </h2>
-              <p className="text-sm text-slate-600 mt-2">
-                Use your Google account to create a new coaching squad or join an existing team with
-                an athlete invite code.
-              </p>
+              <p className="text-sm text-slate-600 mt-2">{t('signInDesc')}</p>
 
               {error && (
                 <div className="mt-5 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
@@ -163,7 +195,7 @@ export function AuthGate() {
                     d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27c3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10c5.35 0 9.25-3.67 9.25-9.09c0-1.15-.15-1.81-.15-1.81Z"
                   />
                 </svg>
-                <span>{busy ? 'Connecting...' : 'Continue with Google'}</span>
+                <span>{busy ? t('connecting') : t('continueGoogle')}</span>
               </button>
             </div>
           ) : (
@@ -171,10 +203,10 @@ export function AuthGate() {
               <div className="flex items-center justify-between gap-4 pb-5 border-b border-slate-200">
                 <div>
                   <h2 className="font-display text-xl font-semibold text-slate-900">
-                    Complete workspace setup
+                    {t('completeSetup')}
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Signed in as {user.email || user.displayName}
+                    {t('signedInAs')} <span dir="ltr">{user.email || user.displayName}</span>
                   </p>
                 </div>
                 <button
@@ -182,7 +214,7 @@ export function AuthGate() {
                   onClick={signOut}
                   className="text-xs font-medium text-slate-600 hover:text-slate-900 underline cursor-pointer whitespace-nowrap"
                 >
-                  Switch account
+                  {t('switchAccount')}
                 </button>
               </div>
 
@@ -199,7 +231,7 @@ export function AuthGate() {
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  I am a Coach
+                  {t('iamCoach')}
                 </button>
                 <button
                   type="button"
@@ -213,7 +245,7 @@ export function AuthGate() {
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  I am an Athlete
+                  {t('iamAthlete')}
                 </button>
               </div>
 
@@ -227,7 +259,7 @@ export function AuthGate() {
                 <form onSubmit={handleCreateCoachTeam} className="mt-5 space-y-4">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                      Squad or Team Name
+                      {t('teamNameLabel')}
                     </label>
                     <input
                       type="text"
@@ -235,14 +267,14 @@ export function AuthGate() {
                       maxLength={80}
                       value={teamName}
                       onChange={(e) => setTeamName(e.target.value)}
-                      placeholder="e.g. Granite Youth Comp Squad"
+                      placeholder={t('teamNamePlaceholder')}
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
                     />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                        Coach Display Name
+                        {t('coachDisplayName')}
                       </label>
                       <input
                         type="text"
@@ -250,21 +282,21 @@ export function AuthGate() {
                         maxLength={80}
                         value={coachName}
                         onChange={(e) => setCoachName(e.target.value)}
-                        placeholder="Your name"
+                        placeholder={t('yourNamePlaceholder')}
                         className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
                       />
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                        Default Grade Scale
+                        {t('defaultGradeScale')}
                       </label>
                       <select
                         value={gradeScale}
                         onChange={(e) => setGradeScale(e.target.value as GradeScale)}
                         className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
                       >
-                        <option value="v_scale">V-Scale (V0 – V17)</option>
-                        <option value="font">Fontainebleau (4 – 9A)</option>
+                        <option value="v_scale">{t('vScaleOption')}</option>
+                        <option value="font">{t('fontOption')}</option>
                       </select>
                     </div>
                   </div>
@@ -273,27 +305,28 @@ export function AuthGate() {
                     disabled={busy}
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-50 cursor-pointer"
                   >
-                    <span>{busy ? 'Creating Workspace...' : 'Create Coaching Workspace'}</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <span>{busy ? t('creatingWorkspace') : t('createWorkspaceBtn')}</span>
+                    <ArrowRight className="w-4 h-4 rtl:rotate-180" />
                   </button>
                 </form>
               ) : (
                 <form onSubmit={handleJoinAsAthlete} className="mt-5 space-y-4">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                      Athlete Invite Code
+                      {t('athleteInviteCode')}
                     </label>
                     <div className="flex gap-2">
                       <div className="relative flex-1">
-                        <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <KeyRound className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           required
+                          dir="ltr"
                           maxLength={24}
                           value={inviteCode}
                           onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                          placeholder="e.g. CRX7A9K2"
-                          className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 font-mono text-sm uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
+                          placeholder="CRX7A9K2"
+                          className="w-full ps-9 pe-3 py-2 rounded-lg border border-slate-200 font-mono text-sm uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
                         />
                       </div>
                       <button
@@ -302,7 +335,7 @@ export function AuthGate() {
                         disabled={busy}
                         className="px-4 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
                       >
-                        Verify Code
+                        {t('verifyCode')}
                       </button>
                     </div>
                   </div>
@@ -310,17 +343,18 @@ export function AuthGate() {
                   {invitePreview && (
                     <div className="p-3.5 rounded-lg border border-emerald-200 bg-emerald-50 text-xs text-emerald-900 space-y-1">
                       <div className="font-semibold">
-                        Matched profile: {invitePreview.athleteName}
+                        {t('matchedProfile')} {invitePreview.athleteName}
                       </div>
                       <div className="text-emerald-700">
-                        Squad: {invitePreview.teamName} · Code {invitePreview.inviteCode}
+                        {t('squadLabel')} {invitePreview.teamName} · {t('codeLabel')}{' '}
+                        <span dir="ltr" className="font-mono">{invitePreview.inviteCode}</span>
                       </div>
                     </div>
                   )}
 
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                      Your Display Name
+                      {t('yourDisplayName')}
                     </label>
                     <input
                       type="text"
@@ -328,7 +362,7 @@ export function AuthGate() {
                       maxLength={80}
                       value={athleteDisplayName}
                       onChange={(e) => setAthleteDisplayName(e.target.value)}
-                      placeholder="Your name"
+                      placeholder={t('yourNamePlaceholder')}
                       className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
                     />
                   </div>
@@ -338,8 +372,8 @@ export function AuthGate() {
                     disabled={busy || !inviteCode.trim()}
                     className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-50 cursor-pointer"
                   >
-                    <span>{busy ? 'Joining Squad...' : 'Join Team & Open Athlete Portal'}</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <span>{busy ? t('joiningSquad') : t('joinTeamBtn')}</span>
+                    <ArrowRight className="w-4 h-4 rtl:rotate-180" />
                   </button>
                 </form>
               )}

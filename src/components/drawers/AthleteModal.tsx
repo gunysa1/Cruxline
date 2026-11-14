@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { createAthleteProfile, createBulkAthletes, updateAthleteProfile } from '../../firebase/firestoreService';
 import type { AthleteProfile, Discipline, GradeScale } from '../../types/climbing';
 import { DISCIPLINE_LABELS } from '../../utils/climbing';
@@ -23,6 +24,7 @@ interface BulkRow {
 
 export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProps) {
   const { user, team, displayScale } = useAuth();
+  const { t, tDiscipline } = useLanguage();
   const [mode, setMode] = useState<'single' | 'bulk'>('single');
 
   const [name, setName] = useState('');
@@ -71,7 +73,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
     e.preventDefault();
     setError(null);
     if (!name.trim()) {
-      setError('Athlete name is required.');
+      setError(t('errNameRequired'));
       return;
     }
     setSaving(true);
@@ -102,7 +104,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
       }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save athlete profile.');
+      setError(err instanceof Error ? err.message : t('errSaveAthlete'));
     } finally {
       setSaving(false);
     }
@@ -113,7 +115,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
     setError(null);
     const valid = bulkRows.filter((r) => r.name.trim().length > 0);
     if (valid.length === 0) {
-      setError('Enter at least one athlete name to add.');
+      setError(t('errAtLeastOneAthlete'));
       return;
     }
     setSaving(true);
@@ -134,7 +136,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to add athletes.');
+      setError(err instanceof Error ? err.message : t('errAddAthletes'));
     } finally {
       setSaving(false);
     }
@@ -162,12 +164,10 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-lg font-semibold text-slate-900">
-              {editingAthlete ? `Edit Profile · ${editingAthlete.name}` : 'Add Athlete Profile'}
+              {editingAthlete ? `${t('editProfileModal')} · ${editingAthlete.name}` : t('addAthleteModal')}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              {editingAthlete
-                ? 'Update climber demographics, discipline, body weight, and coaching notes.'
-                : 'Each profile generates a private invite code for the athlete portal.'}
+              {editingAthlete ? t('editProfileSub') : t('addAthleteSub')}
             </p>
           </div>
           <button
@@ -192,7 +192,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Single Athlete
+                {t('singleAthleteTab')}
               </button>
               <button
                 type="button"
@@ -203,7 +203,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Quick-Add Squad Roster
+                {t('bulkRosterTab')}
               </button>
             </div>
           </div>
@@ -221,7 +221,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Athlete Name
+                    {t('athleteNameLabel')}
                   </label>
                   <input
                     type="text"
@@ -229,12 +229,14 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
                     maxLength={80}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Maya Lin"
+                    placeholder={t('athleteNamePlaceholder')}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1.5">Age</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    {t('ageLabel')}
+                  </label>
                   <input
                     type="number"
                     required
@@ -250,7 +252,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Primary Climbing Discipline
+                    {t('primaryDisciplineLabel')}
                   </label>
                   <select
                     value={primaryDiscipline}
@@ -259,7 +261,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
                   >
                     {(Object.keys(DISCIPLINE_LABELS) as Discipline[]).map((d) => (
                       <option key={d} value={d}>
-                        {DISCIPLINE_LABELS[d]}
+                        {tDiscipline(d)}
                       </option>
                     ))}
                   </select>
@@ -267,7 +269,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Competition Category
+                    {t('categoryLabel')}
                   </label>
                   <input
                     type="text"
@@ -275,7 +277,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
                     maxLength={40}
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    placeholder="e.g. Youth A, Junior, Senior"
+                    placeholder={t('categoryPlaceholder')}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
@@ -284,7 +286,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Body Weight (kg)
+                    {t('bodyWeightLabel')}
                   </label>
                   <input
                     type="number"
@@ -300,38 +302,36 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Preferred Grade Scale
+                    {t('preferredScaleLabel')}
                   </label>
                   <select
                     value={preferredGradeScale}
                     onChange={(e) => setPreferredGradeScale(e.target.value as GradeScale)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
-                    <option value="v_scale">V-Scale (V0 – V17)</option>
-                    <option value="font">Fontainebleau (4 – 9A)</option>
+                    <option value="v_scale">{t('vScaleOption')}</option>
+                    <option value="font">{t('fontOption')}</option>
                   </select>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Coach Notes &amp; Injury / Focus Context
+                  {t('coachNotesModalLabel')}
                 </label>
                 <textarea
                   rows={4}
                   maxLength={2000}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Strengths, technical weaknesses, pulley history, upcoming comp targets..."
+                  placeholder={t('coachNotesModalPlaceholder')}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
             </form>
           ) : (
             <form id="bulk-athlete-form" onSubmit={handleSubmitBulk} className="space-y-3">
-              <div className="text-xs text-slate-600 mb-2">
-                Add multiple squad athletes at once. Empty rows are skipped automatically.
-              </div>
+              <div className="text-xs text-slate-600 mb-2">{t('bulkHint')}</div>
               {bulkRows.map((row, idx) => (
                 <div
                   key={row.key}
@@ -339,7 +339,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
                 >
                   <input
                     type="text"
-                    placeholder={`Athlete ${idx + 1} name`}
+                    placeholder={`${t('colAthlete')} ${idx + 1}`}
                     maxLength={80}
                     value={row.name}
                     onChange={(e) => {
@@ -354,7 +354,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
                     type="number"
                     min={6}
                     max={99}
-                    title="Age"
+                    title={t('ageLabel')}
                     value={row.age}
                     onChange={(e) => {
                       const val = Number(e.target.value) || 18;
@@ -378,7 +378,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
                   >
                     {(Object.keys(DISCIPLINE_LABELS) as Discipline[]).map((d) => (
                       <option key={d} value={d}>
-                        {DISCIPLINE_LABELS[d]}
+                        {tDiscipline(d)}
                       </option>
                     ))}
                   </select>
@@ -387,7 +387,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
                     step="0.5"
                     min={20}
                     max={200}
-                    title="Body Weight (kg)"
+                    title={t('bodyWeightLabel')}
                     value={row.bodyWeightKg}
                     onChange={(e) => {
                       const val = Number(e.target.value) || 60;
@@ -420,7 +420,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:text-blue-700 cursor-pointer pt-1"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Add Row</span>
+                  <span>{t('addRow')}</span>
                 </button>
               )}
             </form>
@@ -433,7 +433,7 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
             onClick={onClose}
             className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
-            Cancel
+            {t('cancel')}
           </button>
           <button
             type="submit"
@@ -442,12 +442,12 @@ export function AthleteModal({ open, editingAthlete, onClose }: AthleteModalProp
             className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
           >
             {saving
-              ? 'Saving...'
+              ? t('saving')
               : editingAthlete
-                ? 'Save Changes'
+                ? t('saveChanges')
                 : mode === 'single'
-                  ? 'Create Athlete Profile'
-                  : 'Create All Athletes'}
+                  ? t('createAthleteBtn')
+                  : t('createAllAthletesBtn')}
           </button>
         </div>
       </div>

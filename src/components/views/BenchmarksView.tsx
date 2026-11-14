@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Dumbbell, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { deleteBenchmarkTest } from '../../firebase/firestoreService';
 import type { BenchmarkType } from '../../types/climbing';
-import { BENCHMARK_PROTOCOLS, formatDisplayDate } from '../../utils/climbing';
+import { BENCHMARK_PROTOCOLS } from '../../utils/climbing';
 import { StrengthTrendChart } from '../charts/PerformanceCharts';
 
 interface BenchmarksViewProps {
@@ -12,6 +13,7 @@ interface BenchmarksViewProps {
 
 export function BenchmarksView({ onOpenLogBenchmark }: BenchmarksViewProps) {
   const { user, userAccount, team, athletes, benchmarks } = useAuth();
+  const { t, tBenchmark, formatDate } = useLanguage();
   const isCoach = userAccount?.role === 'coach';
 
   const [selectedType, setSelectedType] = useState<BenchmarkType>('max_hang_20mm');
@@ -20,6 +22,7 @@ export function BenchmarksView({ onOpenLogBenchmark }: BenchmarksViewProps) {
   );
 
   const protocol = BENCHMARK_PROTOCOLS[selectedType];
+  const protocolText = tBenchmark(selectedType);
   const athleteMap = useMemo(() => {
     const m = new Map<string, string>();
     for (const a of athletes) m.set(a.id, a.name);
@@ -79,12 +82,9 @@ export function BenchmarksView({ onOpenLogBenchmark }: BenchmarksViewProps) {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-semibold text-slate-900 tracking-tight">
-            Fingerboard &amp; Strength Benchmarks
+            {t('benchmarksTitle')}
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Standardized 20mm edge max hangs, repeaters, weighted pull-ups, pinch, and explosive
-            power tests.
-          </p>
+          <p className="text-sm text-slate-500 mt-1">{t('benchmarksDesc')}</p>
         </div>
 
         <button
@@ -93,7 +93,7 @@ export function BenchmarksView({ onOpenLogBenchmark }: BenchmarksViewProps) {
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 cursor-pointer"
         >
           <Dumbbell className="w-3.5 h-3.5" />
-          <span>Log Benchmark</span>
+          <span>{t('logBenchmark')}</span>
         </button>
       </div>
 
@@ -110,7 +110,7 @@ export function BenchmarksView({ onOpenLogBenchmark }: BenchmarksViewProps) {
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {BENCHMARK_PROTOCOLS[key].shortLabel}
+              {tBenchmark(key).shortLabel}
             </button>
           ))}
         </div>
@@ -121,7 +121,7 @@ export function BenchmarksView({ onOpenLogBenchmark }: BenchmarksViewProps) {
             onChange={(e) => setAthleteFilter(e.target.value)}
             className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800"
           >
-            <option value="all">All Squad Athletes</option>
+            <option value="all">{t('allSquadAthletes')}</option>
             {athletes.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
@@ -145,48 +145,52 @@ export function BenchmarksView({ onOpenLogBenchmark }: BenchmarksViewProps) {
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200">
             <h2 className="text-xs font-semibold text-slate-700">
-              Latest Squad Assessment Standings · {protocol.label}
+              {t('squadStandingsTitle')} · {protocolText.label}
             </h2>
           </div>
           {squadStandings.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-500">
-              Add athletes to compare benchmark standings.
+              {t('addAthletesToCompare')}
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="w-full text-start border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
-                    <th className="py-2.5 px-4">Athlete</th>
-                    <th className="py-2.5 px-3 text-right">Body Weight</th>
-                    <th className="py-2.5 px-3 text-right">Latest Result</th>
-                    <th className="py-2.5 px-3 text-right">% Body Weight</th>
-                    <th className="py-2.5 px-3 text-right">Delta vs Prev</th>
-                    <th className="py-2.5 px-4 text-right">Last Tested</th>
+                    <th className="py-2.5 px-4 text-start">{t('colAthlete')}</th>
+                    <th className="py-2.5 px-3 text-end">{t('colBodyWeight')}</th>
+                    <th className="py-2.5 px-3 text-end">{t('colLatestResult')}</th>
+                    <th className="py-2.5 px-3 text-end">{t('colBwPercent')}</th>
+                    <th className="py-2.5 px-3 text-end">{t('colDeltaPrev')}</th>
+                    <th className="py-2.5 px-4 text-end">{t('colLastTested')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {squadStandings.map(({ athlete, latest, delta }) => (
                     <tr key={athlete.id} className="h-11">
                       <td className="py-2.5 px-4 font-semibold text-slate-900">{athlete.name}</td>
-                      <td className="py-2.5 px-3 text-right font-mono text-slate-600 tabular-nums">
-                        {athlete.bodyWeightKg} kg
+                      <td className="py-2.5 px-3 text-end font-mono text-slate-600 tabular-nums">
+                        <span dir="ltr">{athlete.bodyWeightKg} kg</span>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-900 tabular-nums">
-                        {latest
-                          ? protocol.usesAddedWeight && protocol.unit === 'kg'
-                            ? `${latest.addedWeightKg >= 0 ? '+' : ''}${latest.addedWeightKg} kg`
-                            : `${latest.rawValue} ${latest.unit}`
-                          : '—'}
+                      <td className="py-2.5 px-3 text-end font-mono font-semibold text-slate-900 tabular-nums">
+                        <span dir="ltr">
+                          {latest
+                            ? protocol.usesAddedWeight && protocol.unit === 'kg'
+                              ? `${latest.addedWeightKg >= 0 ? '+' : ''}${latest.addedWeightKg} kg`
+                              : `${latest.rawValue} ${latest.unit}`
+                            : '—'}
+                        </span>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-slate-800 tabular-nums">
-                        {latest && protocol.unit === 'kg' ? `${latest.bwPercent}% BW` : '—'}
+                      <td className="py-2.5 px-3 text-end font-mono text-slate-800 tabular-nums">
+                        <span dir="ltr">
+                          {latest && protocol.unit === 'kg' ? `${latest.bwPercent}% BW` : '—'}
+                        </span>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                      <td className="py-2.5 px-3 text-end font-mono tabular-nums">
                         {delta === null ? (
                           <span className="text-slate-400">—</span>
                         ) : (
-                          <span className={delta >= 0 ? 'text-emerald-700' : 'text-red-700'}>
+                          <span dir="ltr" className={delta >= 0 ? 'text-emerald-700' : 'text-red-700'}>
                             {delta >= 0 ? '+' : ''}
                             {delta}
                             {protocol.usesAddedWeight && protocol.unit === 'kg'
@@ -195,8 +199,8 @@ export function BenchmarksView({ onOpenLogBenchmark }: BenchmarksViewProps) {
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 px-4 text-right font-mono text-slate-500">
-                        {latest ? formatDisplayDate(latest.date) : 'Not tested'}
+                      <td className="py-2.5 px-4 text-end font-mono text-slate-500">
+                        {latest ? formatDate(latest.date) : t('notTested')}
                       </td>
                     </tr>
                   ))}
@@ -210,25 +214,25 @@ export function BenchmarksView({ onOpenLogBenchmark }: BenchmarksViewProps) {
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <h2 className="text-xs font-semibold text-slate-700">
-            Measurement History · {protocol.shortLabel}
+            {t('measurementHistory')} · {protocolText.shortLabel}
           </h2>
-          <span className="text-xs font-mono text-slate-500">{filteredBenchmarks.length} entries</span>
+          <span className="text-xs font-mono text-slate-500">
+            {filteredBenchmarks.length} {t('entriesWord')}
+          </span>
         </div>
         {filteredBenchmarks.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500">
-            No {protocol.shortLabel} benchmarks recorded yet.
-          </div>
+          <div className="p-8 text-center text-xs text-slate-500">{t('noBenchmarksType')}</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full text-start border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
-                  <th className="py-2.5 px-4">Date</th>
-                  {isCoach && <th className="py-2.5 px-3">Athlete</th>}
-                  <th className="py-2.5 px-3 text-right">Value</th>
-                  <th className="py-2.5 px-3 text-right">% BW</th>
-                  <th className="py-2.5 px-3">Notes</th>
-                  <th className="py-2.5 px-4 text-right">Action</th>
+                  <th className="py-2.5 px-4 text-start">{t('colDate')}</th>
+                  {isCoach && <th className="py-2.5 px-3 text-start">{t('colAthlete')}</th>}
+                  <th className="py-2.5 px-3 text-end">{t('colValue')}</th>
+                  <th className="py-2.5 px-3 text-end">% BW</th>
+                  <th className="py-2.5 px-3 text-start">{t('colNotes')}</th>
+                  <th className="py-2.5 px-4 text-end">{t('colAction')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
@@ -237,23 +241,25 @@ export function BenchmarksView({ onOpenLogBenchmark }: BenchmarksViewProps) {
                   return (
                     <tr key={b.id} className="h-11">
                       <td className="py-2.5 px-4 font-mono text-slate-600">
-                        {formatDisplayDate(b.date)}
+                        {formatDate(b.date)}
                       </td>
                       {isCoach && (
                         <td className="py-2.5 px-3 font-semibold text-slate-900">
-                          {athleteMap.get(b.athleteId) || 'Athlete'}
+                          {athleteMap.get(b.athleteId) || t('colAthlete')}
                         </td>
                       )}
-                      <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-900 tabular-nums">
-                        {b.unit === 'kg' && protocol.usesAddedWeight
-                          ? `${b.addedWeightKg >= 0 ? '+' : ''}${b.addedWeightKg} kg (${b.rawValue} kg)`
-                          : `${b.rawValue} ${b.unit}`}
+                      <td className="py-2.5 px-3 text-end font-mono font-semibold text-slate-900 tabular-nums">
+                        <span dir="ltr">
+                          {b.unit === 'kg' && protocol.usesAddedWeight
+                            ? `${b.addedWeightKg >= 0 ? '+' : ''}${b.addedWeightKg} kg (${b.rawValue} kg)`
+                            : `${b.rawValue} ${b.unit}`}
+                        </span>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-slate-700 tabular-nums">
-                        {b.unit === 'kg' ? `${b.bwPercent}%` : '—'}
+                      <td className="py-2.5 px-3 text-end font-mono text-slate-700 tabular-nums">
+                        <span dir="ltr">{b.unit === 'kg' ? `${b.bwPercent}%` : '—'}</span>
                       </td>
                       <td className="py-2.5 px-3 text-slate-600">{b.notes || '—'}</td>
-                      <td className="py-2.5 px-4 text-right">
+                      <td className="py-2.5 px-4 text-end">
                         {canDelete && (
                           <button
                             type="button"

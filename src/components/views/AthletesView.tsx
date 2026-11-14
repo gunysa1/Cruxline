@@ -10,13 +10,12 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { deleteAthleteProfile, updateAthleteProfile } from '../../firebase/firestoreService';
 import type { AthleteProfile, BenchmarkType, TrainingSession } from '../../types/climbing';
 import {
   BENCHMARK_PROTOCOLS,
   computeAthleteMetrics,
-  DISCIPLINE_LABELS,
-  formatDisplayDate,
   formatGrade,
 } from '../../utils/climbing';
 import {
@@ -45,6 +44,7 @@ export function AthletesView({
   onOpenLogBenchmark,
 }: AthletesViewProps) {
   const { team, athletes, sessions, benchmarks, mesocycles, displayScale } = useAuth();
+  const { t, tDiscipline, tSessionType, tPhase, tDayName, tBenchmark, formatDate } = useLanguage();
   const [detailTab, setDetailTab] = useState<'sessions' | 'progress' | 'benchmarks' | 'plan'>(
     'sessions'
   );
@@ -124,8 +124,8 @@ export function AthletesView({
             onClick={() => onSelectAthleteId(null)}
             className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Athletes</span>
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+            <span>{t('backToAthletes')}</span>
           </button>
 
           <div className="flex items-center gap-2.5">
@@ -135,7 +135,7 @@ export function AthletesView({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
               <Edit3 className="w-3.5 h-3.5" />
-              <span>Edit Profile</span>
+              <span>{t('editProfile')}</span>
             </button>
             <button
               type="button"
@@ -143,7 +143,7 @@ export function AthletesView({
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Add Session</span>
+              <span>{t('addSession')}</span>
             </button>
           </div>
         </div>
@@ -155,25 +155,32 @@ export function AthletesView({
                 {selectedAthlete.name}
               </h1>
               <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                <span>{DISCIPLINE_LABELS[selectedAthlete.primaryDiscipline]}</span>
+                <span>{tDiscipline(selectedAthlete.primaryDiscipline)}</span>
                 <span aria-hidden="true">·</span>
                 <span>{selectedAthlete.category}</span>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">Age {selectedAthlete.age}</span>
+                <span className="font-mono tabular-nums">
+                  {t('agePrefix')} {selectedAthlete.age}
+                </span>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">{selectedAthlete.bodyWeightKg} kg</span>
+                <span dir="ltr" className="font-mono tabular-nums">
+                  {selectedAthlete.bodyWeightKg} kg
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  Portal:{' '}
+                  {t('portalPrefix')}{' '}
                   {selectedAthlete.linkedUid ? (
-                    <span className="text-emerald-700 font-medium">Linked</span>
+                    <span className="text-emerald-700 font-medium">{t('linked')}</span>
                   ) : (
                     <button
                       type="button"
                       onClick={() => handleCopyCode(selectedAthlete.inviteCode)}
                       className="inline-flex items-center gap-1 font-mono text-blue-600 hover:underline cursor-pointer"
                     >
-                      <span>Invite {selectedAthlete.inviteCode}</span>
+                      <span>
+                        {t('invitePrefix')}{' '}
+                        <span dir="ltr">{selectedAthlete.inviteCode}</span>
+                      </span>
                       {copiedCode === selectedAthlete.inviteCode ? (
                         <Check className="w-3 h-3" />
                       ) : (
@@ -185,33 +192,37 @@ export function AthletesView({
               </div>
             </div>
 
-            <div className="grid grid-cols-4 gap-6 text-right">
+            <div className="grid grid-cols-4 gap-6 text-end">
               <div>
-                <div className="text-[11px] text-slate-500">7d Load</div>
+                <div className="text-[11px] text-slate-500">{t('col7dLoad')}</div>
                 <div className="font-mono text-lg font-semibold text-slate-900 tabular-nums">
                   {metrics.acuteLoad7d}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-500">ACWR</div>
+                <div className="text-[11px] text-slate-500">{t('colAcwr')}</div>
                 <div className="font-mono text-lg font-semibold text-slate-900 tabular-nums">
                   {metrics.acwr !== null ? metrics.acwr.toFixed(2) : '—'}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-500">Peak Grade</div>
+                <div className="text-[11px] text-slate-500">{t('colPeakGrade')}</div>
                 <div className="font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                  {metrics.latestMaxGradeIndex !== null
-                    ? formatGrade(metrics.latestMaxGradeIndex, scale)
-                    : '—'}
+                  <span dir="ltr">
+                    {metrics.latestMaxGradeIndex !== null
+                      ? formatGrade(metrics.latestMaxGradeIndex, scale)
+                      : '—'}
+                  </span>
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-500">20mm Hang</div>
+                <div className="text-[11px] text-slate-500">{t('col20mmHang')}</div>
                 <div className="font-mono text-lg font-semibold text-slate-900 tabular-nums">
-                  {metrics.latestMaxHangBwPercent !== null
-                    ? `${metrics.latestMaxHangBwPercent}%`
-                    : '—'}
+                  <span dir="ltr">
+                    {metrics.latestMaxHangBwPercent !== null
+                      ? `${metrics.latestMaxHangBwPercent}%`
+                      : '—'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -219,7 +230,7 @@ export function AthletesView({
 
           <div className="mt-6 pt-5 border-t border-slate-100">
             <div className="flex items-center justify-between gap-2 mb-2">
-              <h2 className="text-xs font-semibold text-slate-700">Coach Notes</h2>
+              <h2 className="text-xs font-semibold text-slate-700">{t('coachNotes')}</h2>
               {!isEditingNotes ? (
                 <button
                   type="button"
@@ -229,7 +240,7 @@ export function AthletesView({
                   }}
                   className="text-xs font-medium text-blue-600 hover:text-blue-700 cursor-pointer"
                 >
-                  Edit Notes
+                  {t('editNotes')}
                 </button>
               ) : (
                 <div className="flex items-center gap-2">
@@ -238,7 +249,7 @@ export function AthletesView({
                     onClick={() => setEditingNotesFor(null)}
                     className="text-xs text-slate-500 hover:text-slate-700 cursor-pointer"
                   >
-                    Cancel
+                    {t('cancel')}
                   </button>
                   <button
                     type="button"
@@ -246,7 +257,7 @@ export function AthletesView({
                     onClick={handleSaveNotes}
                     className="text-xs font-medium text-blue-600 hover:text-blue-700 cursor-pointer"
                   >
-                    {savingNotes ? 'Saving...' : 'Save Notes'}
+                    {savingNotes ? t('saving') : t('saveNotes')}
                   </button>
                 </div>
               )}
@@ -262,19 +273,19 @@ export function AthletesView({
               />
             ) : (
               <p className="text-sm text-slate-600 whitespace-pre-line leading-relaxed">
-                {selectedAthlete.notes || 'No coach notes recorded for this athlete yet.'}
+                {selectedAthlete.notes || t('noNotesYet')}
               </p>
             )}
           </div>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit overflow-x-auto max-w-full">
           {(
             [
-              { id: 'sessions', label: `Session History (${athleteSessions.length})` },
-              { id: 'progress', label: 'Progress & Grades' },
-              { id: 'benchmarks', label: `Benchmarks (${athleteBenchmarks.length})` },
-              { id: 'plan', label: 'Training Plan' },
+              { id: 'sessions', label: `${t('tabSessionHistory')} (${athleteSessions.length})` },
+              { id: 'progress', label: t('tabProgressGrades') },
+              { id: 'benchmarks', label: `${t('tabBenchmarks')} (${athleteBenchmarks.length})` },
+              { id: 'plan', label: t('tabTrainingPlan') },
             ] as const
           ).map((tab) => (
             <button
@@ -297,7 +308,7 @@ export function AthletesView({
             {athleteSessions.length === 0 ? (
               <div className="p-10 text-center">
                 <p className="text-sm text-slate-600">
-                  No training sessions logged for {selectedAthlete.name} yet.
+                  {t('noSessionsForAthlete')} {selectedAthlete.name}
                 </p>
                 <button
                   type="button"
@@ -305,21 +316,21 @@ export function AthletesView({
                   className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Log First Session</span>
+                  <span>{t('logFirstSession')}</span>
                 </button>
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
+                <table className="w-full text-start border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
-                      <th className="py-2.5 px-4">Date</th>
-                      <th className="py-2.5 px-3">Session Type</th>
-                      <th className="py-2.5 px-3">Exercises / Routes</th>
-                      <th className="py-2.5 px-3 text-right">Duration</th>
-                      <th className="py-2.5 px-3 text-right">RPE</th>
-                      <th className="py-2.5 px-3 text-right">Load</th>
-                      <th className="py-2.5 px-4 text-right">Peak Grade</th>
+                      <th className="py-2.5 px-4 text-start">{t('colDate')}</th>
+                      <th className="py-2.5 px-3 text-start">{t('colSessionType')}</th>
+                      <th className="py-2.5 px-3 text-start">{t('colExercisesRoutes')}</th>
+                      <th className="py-2.5 px-3 text-end">{t('colDuration')}</th>
+                      <th className="py-2.5 px-3 text-end">{t('colRpe')}</th>
+                      <th className="py-2.5 px-3 text-end">{t('colLoad')}</th>
+                      <th className="py-2.5 px-4 text-end">{t('colPeakGrade')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
@@ -330,27 +341,27 @@ export function AthletesView({
                         className="hover:bg-slate-50 cursor-pointer h-11"
                       >
                         <td className="py-2.5 px-4 font-mono text-slate-700 whitespace-nowrap">
-                          {formatDisplayDate(s.date)}
+                          {formatDate(s.date)}
                         </td>
                         <td className="py-2.5 px-3 font-medium text-slate-900 whitespace-nowrap">
-                          {s.sessionType}
+                          {tSessionType(s.sessionType)}
                         </td>
                         <td className="py-2.5 px-3 text-slate-600 max-w-xs truncate">
                           {s.exercisesOrRoutes.length > 0
                             ? s.exercisesOrRoutes.map((e) => e.name).join(', ')
-                            : `${s.problemsSent}/${s.problemsAttempted} climbs`}
+                            : `${s.problemsSent}/${s.problemsAttempted} ${t('climbsWord')}`}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono text-slate-700 tabular-nums">
-                          {s.durationMinutes}m
+                        <td className="py-2.5 px-3 text-end font-mono text-slate-700 tabular-nums">
+                          <span dir="ltr">{s.durationMinutes}m</span>
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono text-slate-700 tabular-nums">
-                          {s.rpe}/10
+                        <td className="py-2.5 px-3 text-end font-mono text-slate-700 tabular-nums">
+                          <span dir="ltr">{s.rpe}/10</span>
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-900 tabular-nums">
+                        <td className="py-2.5 px-3 text-end font-mono font-semibold text-slate-900 tabular-nums">
                           {s.load}
                         </td>
-                        <td className="py-2.5 px-4 text-right font-mono font-semibold text-slate-900 tabular-nums">
-                          {formatGrade(s.maxGradeIndex, scale)}
+                        <td className="py-2.5 px-4 text-end font-mono font-semibold text-slate-900 tabular-nums">
+                          <span dir="ltr">{formatGrade(s.maxGradeIndex, scale)}</span>
                         </td>
                       </tr>
                     ))}
@@ -383,7 +394,7 @@ export function AthletesView({
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
               <div className="text-xs font-semibold text-slate-700">
-                Recorded Strength &amp; Fingerboard Assessments
+                {t('recordedAssessments')}
               </div>
               <button
                 type="button"
@@ -391,40 +402,42 @@ export function AthletesView({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 cursor-pointer"
               >
                 <Dumbbell className="w-3.5 h-3.5" />
-                <span>Log Benchmark</span>
+                <span>{t('logBenchmark')}</span>
               </button>
             </div>
             {athleteBenchmarks.length === 0 ? (
               <div className="p-10 text-center text-xs text-slate-500">
-                No benchmark measurements logged for {selectedAthlete.name} yet.
+                {t('noBenchmarksForAthlete')} {selectedAthlete.name}
               </div>
             ) : (
-              <table className="w-full text-left border-collapse">
+              <table className="w-full text-start border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
-                    <th className="py-2.5 px-4">Date</th>
-                    <th className="py-2.5 px-3">Protocol</th>
-                    <th className="py-2.5 px-3 text-right">Result</th>
-                    <th className="py-2.5 px-3 text-right">% Body Weight</th>
-                    <th className="py-2.5 px-4">Notes</th>
+                    <th className="py-2.5 px-4 text-start">{t('colDate')}</th>
+                    <th className="py-2.5 px-3 text-start">{t('colProtocol')}</th>
+                    <th className="py-2.5 px-3 text-end">{t('colResult')}</th>
+                    <th className="py-2.5 px-3 text-end">{t('colBwPercent')}</th>
+                    <th className="py-2.5 px-4 text-start">{t('colNotes')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {athleteBenchmarks.map((b) => (
                     <tr key={b.id} className="h-11">
                       <td className="py-2.5 px-4 font-mono text-slate-600">
-                        {formatDisplayDate(b.date)}
+                        {formatDate(b.date)}
                       </td>
                       <td className="py-2.5 px-3 font-medium text-slate-900">
-                        {BENCHMARK_PROTOCOLS[b.testType].label}
+                        {tBenchmark(b.testType).label}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-900 tabular-nums">
-                        {b.unit === 'kg' && BENCHMARK_PROTOCOLS[b.testType].usesAddedWeight
-                          ? `${b.addedWeightKg >= 0 ? '+' : ''}${b.addedWeightKg} kg (${b.rawValue} kg)`
-                          : `${b.rawValue} ${b.unit}`}
+                      <td className="py-2.5 px-3 text-end font-mono font-semibold text-slate-900 tabular-nums">
+                        <span dir="ltr">
+                          {b.unit === 'kg' && BENCHMARK_PROTOCOLS[b.testType].usesAddedWeight
+                            ? `${b.addedWeightKg >= 0 ? '+' : ''}${b.addedWeightKg} kg (${b.rawValue} kg)`
+                            : `${b.rawValue} ${b.unit}`}
+                        </span>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-slate-700 tabular-nums">
-                        {b.unit === 'kg' ? `${b.bwPercent}% BW` : '—'}
+                      <td className="py-2.5 px-3 text-end font-mono text-slate-700 tabular-nums">
+                        <span dir="ltr">{b.unit === 'kg' ? `${b.bwPercent}% BW` : '—'}</span>
                       </td>
                       <td className="py-2.5 px-4 text-slate-600">{b.notes || '—'}</td>
                     </tr>
@@ -439,8 +452,7 @@ export function AthletesView({
           <div className="bg-white border border-slate-200 rounded-xl p-6">
             {!athleteMesocycle ? (
               <div className="text-center py-8 text-xs text-slate-500">
-                No active mesocycle assigned to {selectedAthlete.name} or the squad yet. Create one
-                in Training Plans.
+                {t('noActivePlanForAthlete')}
               </div>
             ) : (
               <div>
@@ -450,8 +462,8 @@ export function AthletesView({
                       {athleteMesocycle.title}
                     </h3>
                     <p className="text-xs text-slate-500">
-                      {athleteMesocycle.phase} Phase · {formatDisplayDate(athleteMesocycle.startDate)} –{' '}
-                      {formatDisplayDate(athleteMesocycle.endDate)}
+                      {tPhase(athleteMesocycle.phase)} · {formatDate(athleteMesocycle.startDate)} –{' '}
+                      {formatDate(athleteMesocycle.endDate)}
                     </p>
                   </div>
                 </div>
@@ -464,15 +476,20 @@ export function AthletesView({
                       }`}
                     >
                       <div className="flex items-center justify-between text-xs font-semibold text-slate-900">
-                        <span>{day.dayName}</span>
-                        <span className="font-mono text-slate-500">
-                          {day.isRestDay ? 'Rest' : `${day.targetDurationMin}m`}
+                        <span>{tDayName(day.dayIndex)}</span>
+                        <span dir="ltr" className="font-mono text-slate-500">
+                          {day.isRestDay ? t('restWord') : `${day.targetDurationMin}m`}
                         </span>
                       </div>
-                      <div className="text-xs font-medium text-blue-600 mt-1">{day.focus}</div>
+                      <div className="text-xs font-medium text-blue-600 mt-1">
+                        {day.focus === 'Rest' ? t('restWord') : tSessionType(day.focus)}
+                      </div>
                       {!day.isRestDay && (
                         <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                          Target RPE {day.targetRpeMin}–{day.targetRpeMax}
+                          {t('targetRpePrefix')}{' '}
+                          <span dir="ltr">
+                            {day.targetRpeMin}–{day.targetRpeMax}
+                          </span>
                         </div>
                       )}
                       {day.drills.length > 0 && (
@@ -498,12 +515,9 @@ export function AthletesView({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-semibold text-slate-900 tracking-tight">
-            Athlete Profiles
+            {t('athleteProfilesTitle')}
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Manage individual climber demographics, primary disciplines, coaching notes, and portal
-            invites.
-          </p>
+          <p className="text-sm text-slate-500 mt-1">{t('athleteProfilesDesc')}</p>
         </div>
 
         <button
@@ -512,25 +526,23 @@ export function AthletesView({
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 cursor-pointer"
         >
           <UserPlus className="w-3.5 h-3.5" />
-          <span>Add Athlete</span>
+          <span>{t('addAthlete')}</span>
         </button>
       </div>
 
       {athletes.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
           <h3 className="font-display text-base font-semibold text-slate-900">
-            No athlete profiles yet
+            {t('noAthletesYetTitle')}
           </h3>
-          <p className="text-xs text-slate-500 mt-1">
-            Create profiles for each climber on your squad to begin tracking sessions and progress.
-          </p>
+          <p className="text-xs text-slate-500 mt-1">{t('noAthletesYetDesc')}</p>
           <button
             type="button"
             onClick={onOpenAddAthlete}
             className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" />
-            <span>Create First Athlete</span>
+            <span>{t('createFirstAthlete')}</span>
           </button>
         </div>
       ) : (
@@ -550,8 +562,8 @@ export function AthletesView({
                         {athlete.name}
                       </h3>
                       <div className="text-xs text-slate-500 mt-0.5">
-                        {DISCIPLINE_LABELS[athlete.primaryDiscipline]} · {athlete.category} · Age{' '}
-                        <span className="font-mono">{athlete.age}</span>
+                        {tDiscipline(athlete.primaryDiscipline)} · {athlete.category} ·{' '}
+                        {t('agePrefix')} <span className="font-mono">{athlete.age}</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-1">
@@ -589,10 +601,12 @@ export function AthletesView({
 
                 <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
                   <div className="font-mono text-slate-700 tabular-nums">
-                    {metrics.totalSessions} sessions ·{' '}
-                    {metrics.latestMaxGradeIndex !== null
-                      ? formatGrade(metrics.latestMaxGradeIndex, displayScale)
-                      : 'No grade'}
+                    {metrics.totalSessions} {t('sessionsWord')} ·{' '}
+                    <span dir="ltr">
+                      {metrics.latestMaxGradeIndex !== null
+                        ? formatGrade(metrics.latestMaxGradeIndex, displayScale)
+                        : t('noGrade')}
+                    </span>
                   </div>
                   <button
                     type="button"
@@ -602,7 +616,9 @@ export function AthletesView({
                     }}
                     className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 hover:text-blue-600 cursor-pointer"
                   >
-                    <span>{athlete.linkedUid ? 'Linked' : athlete.inviteCode}</span>
+                    <span dir="ltr">
+                      {athlete.linkedUid ? t('linked') : athlete.inviteCode}
+                    </span>
                     {!athlete.linkedUid &&
                       (copiedCode === athlete.inviteCode ? (
                         <Check className="w-3 h-3 text-emerald-600" />

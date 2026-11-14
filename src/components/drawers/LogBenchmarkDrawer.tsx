@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { saveBenchmarkTest } from '../../firebase/firestoreService';
 import type { BenchmarkType } from '../../types/climbing';
 import { BENCHMARK_PROTOCOLS, todayIso } from '../../utils/climbing';
@@ -19,6 +20,7 @@ export function LogBenchmarkDrawer({
   onClose,
 }: LogBenchmarkDrawerProps) {
   const { user, userAccount, team, athletes } = useAuth();
+  const { t, tBenchmark } = useLanguage();
   const isCoach = userAccount?.role === 'coach';
 
   const [athleteId, setAthleteId] = useState('');
@@ -49,6 +51,7 @@ export function LogBenchmarkDrawer({
   if (!open || !user || !team) return null;
 
   const protocol = BENCHMARK_PROTOCOLS[testType];
+  const protocolText = tBenchmark(testType);
   const selectedAthlete = athletes.find((a) => a.id === athleteId);
   const bw = Math.max(20, Number(bodyWeightKg) || 64);
   const added = Number(addedWeightKg) || 0;
@@ -66,7 +69,7 @@ export function LogBenchmarkDrawer({
     e.preventDefault();
     setError(null);
     if (!athleteId) {
-      setError('Select an athlete first.');
+      setError(t('errSelectAthlete'));
       return;
     }
     setSaving(true);
@@ -88,7 +91,7 @@ export function LogBenchmarkDrawer({
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save benchmark test.');
+      setError(err instanceof Error ? err.message : t('errSaveBenchmark'));
     } finally {
       setSaving(false);
     }
@@ -100,9 +103,9 @@ export function LogBenchmarkDrawer({
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-lg font-semibold text-slate-900">
-              Log Strength &amp; Fingerboard Benchmark
+              {t('logBenchmarkTitle')}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">{protocol.description}</p>
+            <p className="text-xs text-slate-500 mt-0.5">{protocolText.description}</p>
           </div>
           <button
             type="button"
@@ -123,7 +126,9 @@ export function LogBenchmarkDrawer({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">Athlete</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                {t('colAthlete')}
+              </label>
               <select
                 value={athleteId}
                 disabled={!isCoach}
@@ -143,7 +148,9 @@ export function LogBenchmarkDrawer({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">Test Date</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                {t('testDateLabel')}
+              </label>
               <input
                 type="date"
                 required
@@ -156,7 +163,7 @@ export function LogBenchmarkDrawer({
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Assessment Protocol
+              {t('protocolLabel')}
             </label>
             <select
               value={testType}
@@ -165,7 +172,7 @@ export function LogBenchmarkDrawer({
             >
               {(Object.keys(BENCHMARK_PROTOCOLS) as BenchmarkType[]).map((key) => (
                 <option key={key} value={key}>
-                  {BENCHMARK_PROTOCOLS[key].label}
+                  {tBenchmark(key).label}
                 </option>
               ))}
             </select>
@@ -174,7 +181,7 @@ export function LogBenchmarkDrawer({
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Body Weight (kg)
+                {t('bodyWeightLabel')}
               </label>
               <input
                 type="number"
@@ -191,7 +198,7 @@ export function LogBenchmarkDrawer({
             {protocol.usesAddedWeight && protocol.unit === 'kg' ? (
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Added Weight (kg, negative for pulley)
+                  {t('addedWeightLabel')}
                 </label>
                 <input
                   type="number"
@@ -207,7 +214,7 @@ export function LogBenchmarkDrawer({
             ) : (
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Result ({protocol.unit})
+                  {t('resultLabel')} ({protocol.unit})
                 </label>
                 <input
                   type="number"
@@ -225,23 +232,23 @@ export function LogBenchmarkDrawer({
 
           {protocol.unit === 'kg' && (
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
-              <span className="text-slate-600">Calculated Relative Strength</span>
-              <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                {computedTotalKg.toFixed(1)} kg total · {computedBwPercent}% BW
+              <span className="text-slate-600">{t('calculatedRelStrength')}</span>
+              <span dir="ltr" className="font-mono font-semibold text-slate-900 tabular-nums">
+                {computedTotalKg.toFixed(1)} kg · {computedBwPercent}% BW
               </span>
             </div>
           )}
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              Protocol Notes (grip type, edge depth, fatigue)
+              {t('protocolNotesLabel')}
             </label>
             <textarea
               rows={2}
               maxLength={600}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Strict half-crimp, Lattice 20mm rung, chalked."
+              placeholder={t('protocolNotesPlaceholder')}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-900"
             />
           </div>
@@ -252,14 +259,14 @@ export function LogBenchmarkDrawer({
               onClick={onClose}
               className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
-              Cancel
+              {t('cancel')}
             </button>
             <button
               type="submit"
               disabled={saving || athletes.length === 0}
               className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
             >
-              {saving ? 'Saving...' : 'Save Benchmark'}
+              {saving ? t('saving') : t('saveBenchmark')}
             </button>
           </div>
         </form>

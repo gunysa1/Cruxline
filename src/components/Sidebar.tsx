@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { updateTeamSettings } from '../firebase/firestoreService';
 import type { GradeScale } from '../types/climbing';
 
@@ -36,23 +37,24 @@ export function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const { userAccount, team, displayScale, setDisplayScale, signOut } = useAuth();
+  const { lang, setLang, t } = useLanguage();
   const isCoach = userAccount?.role === 'coach';
 
   const navItems: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }> =
     isCoach
       ? [
-          { id: 'overview', label: 'Squad Overview', icon: Activity },
-          { id: 'progress', label: 'Progress Dashboard', icon: BarChart3 },
-          { id: 'athletes', label: 'Athletes', icon: Users },
-          { id: 'sessions', label: 'Session Logs', icon: ClipboardList },
-          { id: 'benchmarks', label: 'Benchmarks', icon: Dumbbell },
-          { id: 'plans', label: 'Training Plans', icon: CalendarRange },
+          { id: 'overview', label: t('navOverview'), icon: Activity },
+          { id: 'progress', label: t('navProgressCoach'), icon: BarChart3 },
+          { id: 'athletes', label: t('navAthletes'), icon: Users },
+          { id: 'sessions', label: t('navSessions'), icon: ClipboardList },
+          { id: 'benchmarks', label: t('navBenchmarks'), icon: Dumbbell },
+          { id: 'plans', label: t('navPlansCoach'), icon: CalendarRange },
         ]
       : [
-          { id: 'plans', label: 'My Training', icon: CalendarRange },
-          { id: 'progress', label: 'My Progress', icon: BarChart3 },
-          { id: 'sessions', label: 'Session Logs', icon: ClipboardList },
-          { id: 'benchmarks', label: 'Benchmarks', icon: Dumbbell },
+          { id: 'plans', label: t('navPlansAthlete'), icon: CalendarRange },
+          { id: 'progress', label: t('navProgressAthlete'), icon: BarChart3 },
+          { id: 'sessions', label: t('navSessions'), icon: ClipboardList },
+          { id: 'benchmarks', label: t('navBenchmarks'), icon: Dumbbell },
         ];
 
   const handleScaleChange = async (nextScale: GradeScale) => {
@@ -67,12 +69,12 @@ export function Sidebar({
   };
 
   const content = (
-    <div className="flex flex-col h-full bg-white border-r border-slate-200 w-64">
+    <div className="flex flex-col h-full bg-white border-e border-slate-200 w-64">
       <div className="h-16 px-6 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div className="flex items-center gap-2.5">
           <Mountain className="w-5 h-5 text-blue-600 shrink-0" />
           <span className="font-display text-lg font-semibold tracking-tight text-slate-900 whitespace-nowrap">
-            Cruxline
+            {t('brand')}
           </span>
         </div>
         <button
@@ -87,10 +89,10 @@ export function Sidebar({
 
       <div className="px-4 py-4 border-b border-slate-100">
         <div className="text-xs font-medium text-slate-500 truncate">
-          {team?.name || 'Climbing Squad'}
+          {team?.name || t('defaultSquadName')}
         </div>
         <div className="text-xs text-slate-400 mt-0.5 truncate">
-          {isCoach ? 'Head Coach Portal' : 'Athlete Training Portal'}
+          {isCoach ? t('headCoachPortal') : t('athleteTrainingPortal')}
         </div>
       </div>
 
@@ -121,7 +123,35 @@ export function Sidebar({
 
       <div className="p-4 border-t border-slate-200 space-y-3 shrink-0">
         <div>
-          <div className="text-xs font-medium text-slate-500 mb-1.5">Grade Scale</div>
+          <div className="text-xs font-medium text-slate-500 mb-1.5">{t('languageLabel')}</div>
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setLang('en')}
+              className={`flex-1 py-1.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                lang === 'en'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              English
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang('he')}
+              className={`flex-1 py-1.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                lang === 'he'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              עברית
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <div className="text-xs font-medium text-slate-500 mb-1.5">{t('gradeScale')}</div>
           <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
             <button
               type="button"
@@ -153,18 +183,18 @@ export function Sidebar({
             <div className="text-xs font-semibold text-slate-900 truncate">
               {userAccount?.displayName || 'User'}
             </div>
-            <div className="text-xs text-slate-500 capitalize">
-              {userAccount?.role || 'member'}
+            <div className="text-xs text-slate-500">
+              {isCoach ? t('headCoachPortal') : t('athleteTrainingPortal')}
             </div>
           </div>
           <button
             type="button"
             onClick={signOut}
-            title="Sign out"
+            title={t('signOut')}
             className="p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
-            aria-label="Sign out"
+            aria-label={t('signOut')}
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-4 h-4 rtl:rotate-180" />
           </button>
         </div>
       </div>

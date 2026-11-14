@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useLanguage } from '../../context/LanguageContext';
 import type {
   BenchmarkTest,
   BenchmarkType,
@@ -9,7 +10,6 @@ import {
   BENCHMARK_PROTOCOLS,
   BOULDER_GRADES,
   formatGrade,
-  formatShortDate,
 } from '../../utils/climbing';
 
 interface VolumeLoadChartProps {
@@ -17,6 +17,7 @@ interface VolumeLoadChartProps {
 }
 
 export function VolumeLoadChart({ sessions }: VolumeLoadChartProps) {
+  const { t, formatShort } = useLanguage();
   const [metric, setMetric] = useState<'load' | 'volume'>('volume');
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
@@ -48,8 +49,8 @@ export function VolumeLoadChart({ sessions }: VolumeLoadChartProps) {
 
   if (buckets.length === 0) {
     return (
-      <div className="h-56 flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
-        Log training sessions in this date range to view volume and sRPE load trends.
+      <div className="h-56 flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg text-center px-4">
+        {t('emptyVolumeChart')}
       </div>
     );
   }
@@ -77,12 +78,10 @@ export function VolumeLoadChart({ sessions }: VolumeLoadChartProps) {
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
           <h3 className="text-sm font-semibold text-slate-900">
-            {metric === 'volume' ? 'Total Volume Climbed Over Time' : 'Session Load (sRPE) Over Time'}
+            {metric === 'volume' ? t('volumeOverTimeTitle') : t('loadOverTimeTitle')}
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            {metric === 'volume'
-              ? 'Problems attempted (light) vs sent (solid) across training days'
-              : 'Internal training load computed as Duration (min) × RPE (1–10)'}
+            {metric === 'volume' ? t('volumeOverTimeSub') : t('loadOverTimeSub')}
           </p>
         </div>
         <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
@@ -95,7 +94,7 @@ export function VolumeLoadChart({ sessions }: VolumeLoadChartProps) {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Volume
+            {t('volumeTab')}
           </button>
           <button
             type="button"
@@ -106,13 +105,14 @@ export function VolumeLoadChart({ sessions }: VolumeLoadChartProps) {
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            sRPE Load
+            {t('srpeLoadTab')}
           </button>
         </div>
       </div>
 
       <div className="relative">
-        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-52 overflow-visible">
+        <div dir="ltr">
+          <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-52 overflow-visible">
           {[0, 0.25, 0.5, 0.75, 1].map((tick) => {
             const y = padT + innerH * (1 - tick);
             const label = Math.round(maxVal * tick);
@@ -159,7 +159,7 @@ export function VolumeLoadChart({ sessions }: VolumeLoadChartProps) {
                       textAnchor="middle"
                       className="fill-slate-500 font-mono text-[9px]"
                     >
-                      {formatShortDate(b.date)}
+                      {formatShort(b.date)}
                     </text>
                   )}
                 </g>
@@ -198,23 +198,26 @@ export function VolumeLoadChart({ sessions }: VolumeLoadChartProps) {
                     textAnchor="middle"
                     className="fill-slate-500 font-mono text-[9px]"
                   >
-                    {formatShortDate(b.date)}
+                    {formatShort(b.date)}
                   </text>
                 )}
               </g>
             );
           })}
-        </svg>
+          </svg>
+        </div>
 
         {hovered && (
           <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-600 font-mono tabular-nums bg-slate-50 border border-slate-200 rounded-md px-3 py-1.5">
-            <span className="font-semibold text-slate-900">{formatShortDate(hovered.date)}</span>
+            <span className="font-semibold text-slate-900">{formatShort(hovered.date)}</span>
             <span aria-hidden="true">·</span>
-            <span>{hovered.sent} sent / {hovered.attempted} att</span>
+            <span>
+              {hovered.sent} {t('sentWord')} / {hovered.attempted} {t('attShort')}
+            </span>
             <span aria-hidden="true">·</span>
-            <span>{hovered.load} sRPE</span>
+            <span dir="ltr">{hovered.load} sRPE</span>
             <span aria-hidden="true">·</span>
-            <span>{hovered.minutes} min</span>
+            <span dir="ltr">{hovered.minutes} min</span>
           </div>
         )}
       </div>
@@ -228,6 +231,8 @@ interface GradePerformanceChartProps {
 }
 
 export function GradePerformanceChart({ sessions, scale }: GradePerformanceChartProps) {
+  const { t } = useLanguage();
+
   const gradeStats = useMemo(() => {
     const map = new Map<number, { gradeIndex: number; attempts: number; sends: number; sessionCount: number }>();
 
@@ -276,8 +281,8 @@ export function GradePerformanceChart({ sessions, scale }: GradePerformanceChart
 
   if (gradeStats.length === 0) {
     return (
-      <div className="h-56 flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
-        Log boulder grades in sessions to visualize difficulty grade performance.
+      <div className="h-56 flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg text-center px-4">
+        {t('emptyGradeChart')}
       </div>
     );
   }
@@ -288,14 +293,12 @@ export function GradePerformanceChart({ sessions, scale }: GradePerformanceChart
     <div>
       <div className="flex items-center justify-between gap-2 mb-4">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">
-            Performance by Difficulty Grade
-          </h3>
+          <h3 className="text-sm font-semibold text-slate-900">{t('gradePerfTitle')}</h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Sends vs attempts across {scale === 'v_scale' ? 'V-Scale' : 'Font'} grades
+            {scale === 'v_scale' ? t('gradePerfSubV') : t('gradePerfSubF')}
           </p>
         </div>
-        <div className="text-xs text-slate-500 font-mono">
+        <div dir="ltr" className="text-xs text-slate-500 font-mono">
           {BOULDER_GRADES[gradeStats[0].gradeIndex]?.[scale === 'v_scale' ? 'vScale' : 'font']} –{' '}
           {BOULDER_GRADES[gradeStats[gradeStats.length - 1].gradeIndex]?.[
             scale === 'v_scale' ? 'vScale' : 'font'
@@ -311,20 +314,22 @@ export function GradePerformanceChart({ sessions, scale }: GradePerformanceChart
           return (
             <div key={g.gradeIndex} className="grid grid-cols-12 items-center gap-3 text-xs">
               <div className="col-span-2 font-mono font-semibold text-slate-900 tabular-nums">
-                {formatGrade(g.gradeIndex, scale)}
+                <span dir="ltr">{formatGrade(g.gradeIndex, scale)}</span>
               </div>
               <div className="col-span-7 h-5 bg-slate-100 rounded relative overflow-hidden">
                 <div
-                  className="absolute inset-y-0 left-0 bg-slate-300 rounded-r"
+                  className="absolute inset-y-0 start-0 bg-slate-300 rounded-e"
                   style={{ width: `${attWidth}%` }}
                 />
                 <div
-                  className="absolute inset-y-0 left-0 bg-blue-600 rounded-r"
+                  className="absolute inset-y-0 start-0 bg-blue-600 rounded-e"
                   style={{ width: `${sentWidth}%` }}
                 />
               </div>
-              <div className="col-span-3 text-right font-mono text-slate-600 tabular-nums">
-                {g.sends}/{g.attempts} <span className="text-slate-400">({sendPct}%)</span>
+              <div className="col-span-3 text-end font-mono text-slate-600 tabular-nums">
+                <span dir="ltr">
+                  {g.sends}/{g.attempts} <span className="text-slate-400">({sendPct}%)</span>
+                </span>
               </div>
             </div>
           );
@@ -345,8 +350,10 @@ export function StrengthTrendChart({
   selectedType,
   onSelectType,
 }: StrengthTrendChartProps) {
+  const { t, tBenchmark, formatShort } = useLanguage();
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const protocol = BENCHMARK_PROTOCOLS[selectedType];
+  const protocolText = tBenchmark(selectedType);
 
   const series = useMemo(() => {
     return benchmarks
@@ -391,18 +398,19 @@ export function StrengthTrendChart({
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">
-            Strength &amp; Fingerboard Improvements
-          </h3>
+          <h3 className="text-sm font-semibold text-slate-900">{t('strengthImpTitle')}</h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            {protocol.label}
+            {protocolText.label}
             {delta !== null && (
               <>
                 {' · '}
                 <span className={delta >= 0 ? 'text-emerald-700 font-medium' : 'text-red-700 font-medium'}>
-                  {delta >= 0 ? '+' : ''}
-                  {delta}
-                  {useBwMetric ? '% BW' : ` ${protocol.unit}`} across {series.length} tests
+                  <span dir="ltr">
+                    {delta >= 0 ? '+' : ''}
+                    {delta}
+                    {useBwMetric ? '% BW' : ` ${protocol.unit}`}
+                  </span>{' '}
+                  {t('acrossWord')} {series.length} {t('testsWord')}
                 </span>
               </>
             )}
@@ -419,18 +427,18 @@ export function StrengthTrendChart({
         >
           {(Object.keys(BENCHMARK_PROTOCOLS) as BenchmarkType[]).map((key) => (
             <option key={key} value={key}>
-              {BENCHMARK_PROTOCOLS[key].shortLabel}
+              {tBenchmark(key).shortLabel}
             </option>
           ))}
         </select>
       </div>
 
       {series.length === 0 ? (
-        <div className="h-48 flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
-          No {protocol.shortLabel} benchmark tests recorded in this range.
+        <div className="h-48 flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg text-center px-4">
+          {t('noBenchmarksRange')} {protocolText.shortLabel}
         </div>
       ) : (
-        <div>
+        <div dir="ltr">
           <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-48 overflow-visible">
             {[0, 0.5, 1].map((tick) => {
               const y = padT + innerH * (1 - tick);
@@ -477,7 +485,7 @@ export function StrengthTrendChart({
                     textAnchor="middle"
                     className="fill-slate-500 font-mono text-[9px]"
                   >
-                    {formatShortDate(pt.test.date)}
+                    {formatShort(pt.test.date)}
                   </text>
                 )}
               </g>
@@ -486,9 +494,9 @@ export function StrengthTrendChart({
 
           {hovered && (
             <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-600 font-mono tabular-nums bg-slate-50 border border-slate-200 rounded-md px-3 py-1.5">
-              <span className="font-semibold text-slate-900">{formatShortDate(hovered.test.date)}</span>
+              <span className="font-semibold text-slate-900">{formatShort(hovered.test.date)}</span>
               <span aria-hidden="true">·</span>
-              <span>
+              <span dir="ltr">
                 {useBwMetric
                   ? `${hovered.test.bwPercent}% BW (${hovered.test.addedWeightKg >= 0 ? '+' : ''}${hovered.test.addedWeightKg} kg)`
                   : `${hovered.test.rawValue} ${hovered.test.unit}`}

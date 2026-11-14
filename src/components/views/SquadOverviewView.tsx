@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Copy, Search, UserPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import type { AthleteProfile } from '../../types/climbing';
 import {
   computeAthleteMetrics,
-  DISCIPLINE_LABELS,
   formatGrade,
   type ReadinessStatus,
 } from '../../utils/climbing';
@@ -21,6 +21,7 @@ export function SquadOverviewView({
   onOpenLogSessionForAthlete,
 }: SquadOverviewViewProps) {
   const { athletes, sessions, benchmarks, mesocycles, displayScale, dataLoading } = useAuth();
+  const { t, tDiscipline, tPhase, tReadiness } = useLanguage();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ReadinessStatus>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -40,10 +41,10 @@ export function SquadOverviewView({
       return (
         athlete.name.toLowerCase().includes(q) ||
         athlete.category.toLowerCase().includes(q) ||
-        DISCIPLINE_LABELS[athlete.primaryDiscipline].toLowerCase().includes(q)
+        tDiscipline(athlete.primaryDiscipline).toLowerCase().includes(q)
       );
     });
-  }, [enriched, search, statusFilter]);
+  }, [enriched, search, statusFilter, tDiscipline]);
 
   const teamStats = useMemo(() => {
     const total7dSessions = enriched.reduce((sum, item) => sum + item.metrics.sessions7d, 0);
@@ -102,51 +103,51 @@ export function SquadOverviewView({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-semibold text-slate-900 tracking-tight">
-            Squad Command Center
+            {t('squadCommandCenter')}
           </h1>
           <p className="text-sm text-slate-500 mt-1">
             {activeMesocycle
-              ? `Active Mesocycle: ${activeMesocycle.title} · ${activeMesocycle.phase} Phase`
-              : 'Monitor weekly RPE training load, ACWR readiness, and boulder grade output across your roster.'}
+              ? `${t('activeMesocyclePrefix')} ${activeMesocycle.title} · ${tPhase(activeMesocycle.phase)} ${t('phaseSuffix')}`
+              : t('squadCommandDesc')}
           </p>
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="text-xs font-medium text-slate-500">Roster Athletes</div>
+          <div className="text-xs font-medium text-slate-500">{t('rosterAthletes')}</div>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
               {athletes.length}
             </span>
             <span className="text-xs text-slate-500 font-mono tabular-nums">
-              {teamStats.linkedCount} portal linked
+              {teamStats.linkedCount} {t('portalLinked')}
             </span>
           </div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="text-xs font-medium text-slate-500">7-Day Team Sessions</div>
+          <div className="text-xs font-medium text-slate-500">{t('sevenDaySessions')}</div>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
               {teamStats.total7dSessions}
             </span>
-            <span className="text-xs text-slate-500">logged past 7d</span>
+            <span className="text-xs text-slate-500">{t('loggedPast7d')}</span>
           </div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="text-xs font-medium text-slate-500">Mean 7-Day Load</div>
+          <div className="text-xs font-medium text-slate-500">{t('mean7dLoad')}</div>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="font-mono text-2xl font-semibold text-slate-900 tabular-nums">
               {teamStats.avgAcuteLoad}
             </span>
-            <span className="text-xs text-slate-500 font-mono">sRPE units</span>
+            <span className="text-xs text-slate-500 font-mono">{t('srpeUnits')}</span>
           </div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="text-xs font-medium text-slate-500">Load Alerts</div>
+          <div className="text-xs font-medium text-slate-500">{t('loadAlerts')}</div>
           <div className="mt-2 flex items-baseline justify-between">
             <span
               className={`font-mono text-2xl font-semibold tabular-nums ${
@@ -155,7 +156,7 @@ export function SquadOverviewView({
             >
               {teamStats.flaggedCount}
             </span>
-            <span className="text-xs text-slate-500">ACWR &ge; 1.25 or sore</span>
+            <span className="text-xs text-slate-500">{t('acwrThreshold')}</span>
           </div>
         </div>
       </div>
@@ -163,13 +164,13 @@ export function SquadOverviewView({
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div className="relative flex-1 min-w-[220px] max-w-sm">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search athlete, category, discipline..."
-              className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              placeholder={t('searchAthletesPlaceholder')}
+              className="w-full ps-9 pe-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
 
@@ -186,7 +187,7 @@ export function SquadOverviewView({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {tab === 'all' ? 'All Athletes' : tab}
+                  {tab === 'all' ? t('allAthletes') : tReadiness(tab)}
                 </button>
               )
             )}
@@ -196,11 +197,10 @@ export function SquadOverviewView({
         {athletes.length === 0 ? (
           <div className="p-12 text-center">
             <h3 className="font-display text-base font-semibold text-slate-900">
-              Your coaching roster is empty
+              {t('emptyRosterTitle')}
             </h3>
             <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              Add your competitive athletes individually or use Quick-Add Squad Roster to set up
-              your ~10 climbers and generate their portal invite codes.
+              {t('emptyRosterDesc')}
             </p>
             <button
               type="button"
@@ -208,27 +208,27 @@ export function SquadOverviewView({
               className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>Add Your Athletes</span>
+              <span>{t('addYourAthletes')}</span>
             </button>
           </div>
         ) : filtered.length === 0 ? (
           <div className="p-10 text-center text-xs text-slate-500">
-            No athletes match your current search or readiness filter.
+            {t('noMatchingAthletes')}
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full text-start border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-500">
-                  <th className="py-2.5 px-4">Athlete</th>
-                  <th className="py-2.5 px-3">Discipline</th>
-                  <th className="py-2.5 px-3 text-right">7d Load</th>
-                  <th className="py-2.5 px-3 text-right">ACWR</th>
-                  <th className="py-2.5 px-3 text-right">Peak Grade</th>
-                  <th className="py-2.5 px-3 text-right">20mm Hang</th>
-                  <th className="py-2.5 px-3">Readiness</th>
-                  <th className="py-2.5 px-3">Portal Invite</th>
-                  <th className="py-2.5 px-4 text-right">Quick Action</th>
+                  <th className="py-2.5 px-4 text-start">{t('colAthlete')}</th>
+                  <th className="py-2.5 px-3 text-start">{t('colDiscipline')}</th>
+                  <th className="py-2.5 px-3 text-end">{t('col7dLoad')}</th>
+                  <th className="py-2.5 px-3 text-end">{t('colAcwr')}</th>
+                  <th className="py-2.5 px-3 text-end">{t('colPeakGrade')}</th>
+                  <th className="py-2.5 px-3 text-end">{t('col20mmHang')}</th>
+                  <th className="py-2.5 px-3 text-start">{t('colReadiness')}</th>
+                  <th className="py-2.5 px-3 text-start">{t('colPortalInvite')}</th>
+                  <th className="py-2.5 px-4 text-end">{t('colQuickAction')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
@@ -241,42 +241,47 @@ export function SquadOverviewView({
                     <td className="py-2.5 px-4">
                       <div className="font-semibold text-slate-900">{athlete.name}</div>
                       <div className="text-[11px] text-slate-500">
-                        {athlete.category} · Age {athlete.age} · {athlete.bodyWeightKg} kg
+                        {athlete.category} · {t('agePrefix')} {athlete.age} ·{' '}
+                        <span dir="ltr">{athlete.bodyWeightKg} kg</span>
                       </div>
                     </td>
                     <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
-                      {DISCIPLINE_LABELS[athlete.primaryDiscipline]}
+                      {tDiscipline(athlete.primaryDiscipline)}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-slate-900 tabular-nums">
+                    <td className="py-2.5 px-3 text-end font-mono text-slate-900 tabular-nums">
                       {metrics.acuteLoad7d}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-slate-700 tabular-nums">
+                    <td className="py-2.5 px-3 text-end font-mono text-slate-700 tabular-nums">
                       {metrics.acwr !== null ? metrics.acwr.toFixed(2) : '—'}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-900 tabular-nums">
-                      {metrics.latestMaxGradeIndex !== null
-                        ? formatGrade(metrics.latestMaxGradeIndex, displayScale)
-                        : '—'}
+                    <td className="py-2.5 px-3 text-end font-mono font-semibold text-slate-900 tabular-nums">
+                      <span dir="ltr">
+                        {metrics.latestMaxGradeIndex !== null
+                          ? formatGrade(metrics.latestMaxGradeIndex, displayScale)
+                          : '—'}
+                      </span>
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-slate-700 tabular-nums">
-                      {metrics.latestMaxHangBwPercent !== null
-                        ? `${metrics.latestMaxHangBwPercent}% BW`
-                        : '—'}
+                    <td className="py-2.5 px-3 text-end font-mono text-slate-700 tabular-nums">
+                      <span dir="ltr">
+                        {metrics.latestMaxHangBwPercent !== null
+                          ? `${metrics.latestMaxHangBwPercent}% BW`
+                          : '—'}
+                      </span>
                     </td>
                     <td className={`py-2.5 px-3 whitespace-nowrap ${getStatusClass(metrics.readinessStatus)}`}>
-                      {metrics.readinessStatus}
+                      {tReadiness(metrics.readinessStatus)}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       {athlete.linkedUid ? (
-                        <span className="text-emerald-700 font-medium">Linked</span>
+                        <span className="text-emerald-700 font-medium">{t('linked')}</span>
                       ) : (
                         <button
                           type="button"
                           onClick={(e) => handleCopyInvite(e, athlete)}
                           className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-600 hover:text-blue-600 cursor-pointer"
-                          title="Copy invite code for athlete"
+                          title={t('copyInviteTitle')}
                         >
-                          <span>{athlete.inviteCode}</span>
+                          <span dir="ltr">{athlete.inviteCode}</span>
                           {copiedId === athlete.id ? (
                             <Check className="w-3 h-3 text-emerald-600" />
                           ) : (
@@ -285,7 +290,7 @@ export function SquadOverviewView({
                         </button>
                       )}
                     </td>
-                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                    <td className="py-2.5 px-4 text-end whitespace-nowrap">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -294,7 +299,7 @@ export function SquadOverviewView({
                         }}
                         className="text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
                       >
-                        Log Session
+                        {t('logSession')}
                       </button>
                     </td>
                   </tr>

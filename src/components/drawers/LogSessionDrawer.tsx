@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Plus, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { deleteTrainingSession, saveTrainingSession } from '../../firebase/firestoreService';
 import type { ExerciseOrRouteItem, SessionType, TrainingSession } from '../../types/climbing';
 import {
   BOULDER_GRADES,
   createId,
   formatGrade,
-  RPE_DESCRIPTORS,
   SESSION_TYPES,
   todayIso,
 } from '../../utils/climbing';
@@ -33,6 +33,7 @@ export function LogSessionDrawer({
   onClose,
 }: LogSessionDrawerProps) {
   const { user, userAccount, team, athletes, displayScale } = useAuth();
+  const { t, tSessionType, tRpe } = useLanguage();
   const isCoach = userAccount?.role === 'coach';
 
   const [athleteId, setAthleteId] = useState('');
@@ -134,7 +135,7 @@ export function LogSessionDrawer({
     e.preventDefault();
     setError(null);
     if (!athleteId) {
-      setError('Select an athlete before saving the training session.');
+      setError(t('createAthleteFirstWarning'));
       return;
     }
     setSaving(true);
@@ -161,7 +162,7 @@ export function LogSessionDrawer({
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save session.');
+      setError(err instanceof Error ? err.message : t('errSaveSession'));
     } finally {
       setSaving(false);
     }
@@ -174,7 +175,7 @@ export function LogSessionDrawer({
       await deleteTrainingSession(team.id, editingSession.id);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to delete session.');
+      setError(err instanceof Error ? err.message : t('errDeleteSession'));
     } finally {
       setSaving(false);
     }
@@ -182,15 +183,18 @@ export function LogSessionDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40">
-      <div className="bg-white border-l border-slate-200 w-full max-w-xl h-full flex flex-col">
+      <div className="bg-white border-s border-slate-200 w-full max-w-xl h-full flex flex-col">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 shrink-0">
           <div>
             <h2 className="font-display text-lg font-semibold text-slate-900">
-              {editingSession ? 'Training Session Log' : 'Log Training Session'}
+              {editingSession ? t('sessionDrawerEdit') : t('sessionDrawerNew')}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {selectedAthlete ? `${selectedAthlete.name} · ` : ''}
-              Calculated Load: <span className="font-mono font-semibold text-slate-900">{computedLoad} sRPE</span>
+              {t('calculatedLoad')}{' '}
+              <span dir="ltr" className="font-mono font-semibold text-slate-900">
+                {computedLoad} sRPE
+              </span>
             </p>
           </div>
           <button
@@ -212,12 +216,14 @@ export function LogSessionDrawer({
 
           {athletes.length === 0 ? (
             <div className="p-4 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-800">
-              Create at least one athlete profile first before logging a training session.
+              {t('createAthleteFirstWarning')}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">Athlete</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  {t('colAthlete')}
+                </label>
                 <select
                   value={athleteId}
                   disabled={!isCoach || Boolean(editingSession)}
@@ -232,7 +238,9 @@ export function LogSessionDrawer({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">Session Date</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  {t('sessionDateLabel')}
+                </label>
                 <input
                   type="date"
                   required
@@ -247,23 +255,25 @@ export function LogSessionDrawer({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">Session Type</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                {t('colSessionType')}
+              </label>
               <select
                 disabled={!canEditWorkoutFields}
                 value={sessionType}
                 onChange={(e) => setSessionType(e.target.value as SessionType)}
                 className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 disabled:bg-slate-50"
               >
-                {SESSION_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
+                {SESSION_TYPES.map((st) => (
+                  <option key={st} value={st}>
+                    {tSessionType(st)}
                   </option>
                 ))}
               </select>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Duration (minutes)
+                {t('durationMinLabel')}
               </label>
               <input
                 type="number"
@@ -280,14 +290,12 @@ export function LogSessionDrawer({
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-medium text-slate-700">
-                Perceived Exertion (RPE 1–10)
-              </label>
-              <span className="text-xs font-mono font-semibold text-blue-600 tabular-nums">
+              <label className="text-xs font-medium text-slate-700">{t('rpeLabel')}</label>
+              <span dir="ltr" className="text-xs font-mono font-semibold text-blue-600 tabular-nums">
                 RPE {rpe}/10
               </span>
             </div>
-            <div className="grid grid-cols-10 gap-1">
+            <div dir="ltr" className="grid grid-cols-10 gap-1">
               {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((val) => (
                 <button
                   key={val}
@@ -304,15 +312,16 @@ export function LogSessionDrawer({
                 </button>
               ))}
             </div>
-            <div className="text-xs text-slate-500 mt-1.5">{RPE_DESCRIPTORS[rpe]}</div>
+            <div className="text-xs text-slate-500 mt-1.5">{tRpe(rpe)}</div>
           </div>
 
           <div className="grid grid-cols-3 gap-3 pt-1">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Max Grade Sent
+                {t('maxGradeSentLabel')}
               </label>
               <select
+                dir="ltr"
                 disabled={!canEditWorkoutFields}
                 value={maxGradeIndex}
                 onChange={(e) => setMaxGradeIndex(Number(e.target.value))}
@@ -326,7 +335,9 @@ export function LogSessionDrawer({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">Attempted</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                {t('attemptedLabel')}
+              </label>
               <input
                 type="number"
                 min={0}
@@ -338,7 +349,9 @@ export function LogSessionDrawer({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">Sent</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                {t('sentLabel')}
+              </label>
               <input
                 type="number"
                 min={0}
@@ -353,18 +366,18 @@ export function LogSessionDrawer({
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-medium text-slate-700">
-                Finger &amp; Skin Readiness (1–5)
-              </label>
-              <span className="text-xs text-slate-500 font-mono">{readinessScore}/5</span>
+              <label className="text-xs font-medium text-slate-700">{t('readinessLabel')}</label>
+              <span dir="ltr" className="text-xs text-slate-500 font-mono">
+                {readinessScore}/5
+              </span>
             </div>
             <div className="grid grid-cols-5 gap-1.5">
               {[
-                { val: 1, label: '1 · Sore' },
-                { val: 2, label: '2 · Fatigued' },
-                { val: 3, label: '3 · Fair' },
-                { val: 4, label: '4 · Fresh' },
-                { val: 5, label: '5 · Peak' },
+                { val: 1, label: t('readiness1') },
+                { val: 2, label: t('readiness2') },
+                { val: 3, label: t('readiness3') },
+                { val: 4, label: t('readiness4') },
+                { val: 5, label: t('readiness5') },
               ].map((opt) => (
                 <button
                   key={opt.val}
@@ -385,7 +398,7 @@ export function LogSessionDrawer({
 
           <div className="pt-2 border-t border-slate-200">
             <label className="block text-xs font-medium text-slate-700 mb-2">
-              Specific Exercises or Routes Climbed
+              {t('exercisesRoutesLabel')}
             </label>
 
             {canEditWorkoutFields && (
@@ -393,7 +406,7 @@ export function LogSessionDrawer({
                 <div className="grid grid-cols-12 gap-2">
                   <input
                     type="text"
-                    placeholder="Boulder problem or drill (e.g. Comp Slab #4, 20mm Hang)"
+                    placeholder={t('itemPlaceholder')}
                     value={newItemName}
                     onChange={(e) => setNewItemName(e.target.value)}
                     className="col-span-7 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-900"
@@ -403,7 +416,7 @@ export function LogSessionDrawer({
                     onChange={(e) => setNewItemGrade(e.target.value)}
                     className="col-span-5 px-2 py-1.5 rounded-md border border-slate-200 bg-white font-mono text-xs text-slate-900"
                   >
-                    <option value="none">Strength / Drill (No grade)</option>
+                    <option value="none">{t('strengthNoGrade')}</option>
                     {BOULDER_GRADES.map((g) => (
                       <option key={g.index} value={String(g.index)}>
                         {formatGrade(g.index, displayScale)}
@@ -415,13 +428,13 @@ export function LogSessionDrawer({
                 <div className="grid grid-cols-12 gap-2 items-center">
                   <input
                     type="text"
-                    placeholder="Sets/Reps or style (e.g. 4x7s, Steep)"
+                    placeholder={t('setsRepsPlaceholder')}
                     value={newItemSetsReps}
                     onChange={(e) => setNewItemSetsReps(e.target.value)}
                     className="col-span-5 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-xs text-slate-900"
                   />
                   <div className="col-span-3 flex items-center gap-1.5">
-                    <span className="text-xs text-slate-500">Att:</span>
+                    <span className="text-xs text-slate-500">{t('attPrefix')}</span>
                     <input
                       type="number"
                       min={1}
@@ -440,7 +453,7 @@ export function LogSessionDrawer({
                         : 'border-slate-200 bg-white text-slate-600'
                     }`}
                   >
-                    {newItemSent ? 'Sent' : 'Proj'}
+                    {newItemSent ? t('sentBadge') : t('projBadge')}
                   </button>
                   <button
                     type="button"
@@ -448,16 +461,14 @@ export function LogSessionDrawer({
                     className="col-span-2 inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Add</span>
+                    <span>{t('addBtn')}</span>
                   </button>
                 </div>
               </div>
             )}
 
             {exercisesOrRoutes.length === 0 ? (
-              <div className="text-xs text-slate-400 italic py-2">
-                No individual routes or exercises added yet.
-              </div>
+              <div className="text-xs text-slate-400 italic py-2">{t('noExercisesYet')}</div>
             ) : (
               <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
                 {exercisesOrRoutes.map((item) => (
@@ -472,12 +483,14 @@ export function LogSessionDrawer({
                       </span>
                       <span className="font-medium text-slate-900 truncate">{item.name}</span>
                       {item.gradeIndex !== null && (
-                        <span className="font-mono text-slate-600">
+                        <span dir="ltr" className="font-mono text-slate-600">
                           · {formatGrade(item.gradeIndex, displayScale)}
                         </span>
                       )}
                       {item.setsReps && <span className="text-slate-500">· {item.setsReps}</span>}
-                      <span className="text-slate-400 font-mono">· {item.attempts} att</span>
+                      <span className="text-slate-400 font-mono">
+                        · {item.attempts} {t('attShort')}
+                      </span>
                     </div>
                     {canEditWorkoutFields && (
                       <button
@@ -500,7 +513,7 @@ export function LogSessionDrawer({
           <div className="grid grid-cols-1 gap-4 pt-2 border-t border-slate-200">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Coach&apos;s Comments
+                {t('coachCommentsLabel')}
               </label>
               <textarea
                 rows={3}
@@ -509,9 +522,7 @@ export function LogSessionDrawer({
                 value={coachComments}
                 onChange={(e) => setCoachComments(e.target.value)}
                 placeholder={
-                  isCoach
-                    ? 'Technical observations, pacing cues, or adjustments for next session...'
-                    : 'No coach comments recorded yet.'
+                  isCoach ? t('coachCommentsPlaceholderCoach') : t('coachCommentsPlaceholderAthlete')
                 }
                 className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
@@ -519,7 +530,7 @@ export function LogSessionDrawer({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Athlete&apos;s Feedback
+                {t('athleteFeedbackLabel')}
               </label>
               <textarea
                 rows={3}
@@ -527,7 +538,7 @@ export function LogSessionDrawer({
                 disabled={isCoach && Boolean(editingSession)}
                 value={athleteFeedback}
                 onChange={(e) => setAthleteFeedback(e.target.value)}
-                placeholder="How fingers, power, energy, and skin felt during the session..."
+                placeholder={t('athleteFeedbackPlaceholder')}
                 className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-900 disabled:bg-slate-50 disabled:text-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
@@ -542,7 +553,7 @@ export function LogSessionDrawer({
               disabled={saving}
               className="px-3 py-2 rounded-lg border border-red-200 bg-white text-xs font-medium text-red-600 hover:bg-red-50 cursor-pointer"
             >
-              Delete Session
+              {t('deleteSession')}
             </button>
           ) : (
             <div />
@@ -554,7 +565,7 @@ export function LogSessionDrawer({
               onClick={onClose}
               className="px-4 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
-              Cancel
+              {t('cancel')}
             </button>
             <button
               type="submit"
@@ -562,7 +573,7 @@ export function LogSessionDrawer({
               disabled={saving || athletes.length === 0}
               className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
             >
-              {saving ? 'Saving...' : editingSession ? 'Update Session' : 'Save Session Log'}
+              {saving ? t('saving') : editingSession ? t('updateSession') : t('saveSessionLog')}
             </button>
           </div>
         </div>
