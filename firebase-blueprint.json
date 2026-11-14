@@ -1,0 +1,545 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Public role and team linkage for an authenticated user without PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name shown in workspace."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["coach", "athlete"],
+          "description": "User role within the coaching workspace."
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Linked team document ID."
+        },
+        "athleteId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Linked athlete profile ID for athlete users, or empty for coaches."
+        },
+        "inviteCode": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Invite code used when linking an athlete account."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account record was updated."
+        }
+      },
+      "required": ["uid", "displayName", "role", "teamId", "athleteId", "inviteCode", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document storing user email address.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Coaching squad workspace owned by a single head coach.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "coachId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coachName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "defaultGradeScale": {
+          "type": "string",
+          "enum": ["v_scale", "font"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "coachId", "coachName", "defaultGradeScale", "createdAt", "updatedAt"]
+    },
+    "Invite": {
+      "title": "Invite",
+      "description": "Single-athlete join token mapping an invite code to a team and athlete profile.",
+      "type": "object",
+      "properties": {
+        "inviteCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "coachId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "athleteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "athleteName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "claimedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["inviteCode", "teamId", "teamName", "coachId", "athleteId", "athleteName", "claimedByUid", "createdAt", "updatedAt"]
+    },
+    "AthleteProfile": {
+      "title": "AthleteProfile",
+      "description": "Individual competitive climber profile managed by the coach.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coachId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "age": {
+          "type": "number"
+        },
+        "primaryDiscipline": {
+          "type": "string",
+          "enum": ["bouldering", "sport", "trad", "mixed"]
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "bodyWeightKg": {
+          "type": "number"
+        },
+        "preferredGradeScale": {
+          "type": "string",
+          "enum": ["v_scale", "font"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "linkedUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id", "teamId", "coachId", "name", "age", "primaryDiscipline",
+        "category", "bodyWeightKg", "preferredGradeScale", "notes",
+        "inviteCode", "linkedUid", "createdAt", "updatedAt"
+      ]
+    },
+    "TrainingSession": {
+      "title": "TrainingSession",
+      "description": "Logged climbing or strength training session with RPE load, routes/exercises, and coach/athlete notes.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coachId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "athleteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "athleteUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "sessionType": {
+          "type": "string",
+          "enum": ["Limit Bouldering", "Strength", "Endurance", "Technique", "Board Climbing", "Comp Simulation", "Recovery"]
+        },
+        "durationMinutes": {
+          "type": "number"
+        },
+        "rpe": {
+          "type": "number"
+        },
+        "load": {
+          "type": "number"
+        },
+        "maxGradeIndex": {
+          "type": "number"
+        },
+        "problemsAttempted": {
+          "type": "number"
+        },
+        "problemsSent": {
+          "type": "number"
+        },
+        "readinessScore": {
+          "type": "number"
+        },
+        "exercisesOrRoutes": {
+          "type": "array"
+        },
+        "coachComments": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "athleteFeedback": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id", "teamId", "coachId", "athleteId", "athleteUid", "authorUid",
+        "date", "sessionType", "durationMinutes", "rpe", "load",
+        "maxGradeIndex", "problemsAttempted", "problemsSent", "readinessScore",
+        "exercisesOrRoutes", "coachComments", "athleteFeedback", "createdAt", "updatedAt"
+      ]
+    },
+    "BenchmarkTest": {
+      "title": "BenchmarkTest",
+      "description": "Fingerboard, strength, or power assessment measurement.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coachId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "athleteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "athleteUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "testType": {
+          "type": "string",
+          "enum": ["max_hang_20mm", "repeaters_7_3", "weighted_pullup", "pinch_lift", "power_jump"]
+        },
+        "rawValue": {
+          "type": "number"
+        },
+        "addedWeightKg": {
+          "type": "number"
+        },
+        "bodyWeightKg": {
+          "type": "number"
+        },
+        "bwPercent": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "enum": ["kg", "seconds", "cm"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id", "teamId", "coachId", "athleteId", "athleteUid", "authorUid",
+        "date", "testType", "rawValue", "addedWeightKg", "bodyWeightKg",
+        "bwPercent", "unit", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "Mesocycle": {
+      "title": "Mesocycle",
+      "description": "Weekly mesocycle training plan assigned to an athlete or the squad.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coachId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["Base", "Strength", "Power", "Comp Peak", "Deload"]
+        },
+        "startDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "endDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "targetAthleteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "targetAthleteUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "assignedUids": {
+          "type": "array"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "weekDays": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id", "teamId", "coachId", "title", "phase", "startDate", "endDate",
+        "targetAthleteId", "targetAthleteUid", "assignedUids", "notes",
+        "weekDays", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Public role and team linkage for authenticated users."
+    },
+    "/users/{uid}/private/info": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated user PII (email)."
+    },
+    "/invites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/Invite" },
+      "description": "Invite code lookup for athletes claiming pre-created profiles."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Root team workspace owned by coachId."
+    },
+    "/teams/{teamId}/athletes/{athleteId}": {
+      "schema": { "$ref": "#/entities/AthleteProfile" },
+      "description": "Managed athlete profiles belonging to a team."
+    },
+    "/teams/{teamId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/TrainingSession" },
+      "description": "Training session logs for athletes in a team."
+    },
+    "/teams/{teamId}/benchmarks/{benchmarkId}": {
+      "schema": { "$ref": "#/entities/BenchmarkTest" },
+      "description": "Strength and fingerboard benchmark tests."
+    },
+    "/teams/{teamId}/mesocycles/{mesocycleId}": {
+      "schema": { "$ref": "#/entities/Mesocycle" },
+      "description": "Weekly mesocycle and training plan prescriptions."
+    }
+  }
+}

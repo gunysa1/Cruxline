@@ -1,0 +1,654 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Helpers
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'gunysa1@amitaysadovsky.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isTeamCoach(teamId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/teams/$(teamId)) &&
+        get(/databases/$(database)/documents/teams/$(teamId)).data.coachId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'teamId', 'athleteId', 'inviteCode', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'teamId', 'athleteId', 'inviteCode', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role in ['coach', 'athlete'] &&
+        isValidId(data.teamId) &&
+        data.athleteId is string && data.athleteId.size() <= 128 &&
+        data.inviteCode is string && data.inviteCode.size() <= 24 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeam(data) {
+      return data.keys().hasAll(['id', 'name', 'coachId', 'coachName', 'defaultGradeScale', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'coachId', 'coachName', 'defaultGradeScale', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        isValidId(data.coachId) &&
+        data.coachName is string && data.coachName.size() >= 1 && data.coachName.size() <= 80 &&
+        data.defaultGradeScale in ['v_scale', 'font'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvite(data) {
+      return data.keys().hasAll(['inviteCode', 'teamId', 'teamName', 'coachId', 'athleteId', 'athleteName', 'claimedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['inviteCode', 'teamId', 'teamName', 'coachId', 'athleteId', 'athleteName', 'claimedByUid', 'createdAt', 'updatedAt']) &&
+        isValidId(data.inviteCode) && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 24 &&
+        isValidId(data.teamId) &&
+        data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 80 &&
+        isValidId(data.coachId) &&
+        isValidId(data.athleteId) &&
+        data.athleteName is string && data.athleteName.size() >= 1 && data.athleteName.size() <= 80 &&
+        data.claimedByUid is string && data.claimedByUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAthleteProfile(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'name', 'age', 'primaryDiscipline',
+          'category', 'bodyWeightKg', 'preferredGradeScale', 'notes',
+          'inviteCode', 'linkedUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'name', 'age', 'primaryDiscipline',
+          'category', 'bodyWeightKg', 'preferredGradeScale', 'notes',
+          'inviteCode', 'linkedUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.age is number && data.age >= 6 && data.age <= 99 &&
+        data.primaryDiscipline in ['bouldering', 'sport', 'trad', 'mixed'] &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        data.bodyWeightKg is number && data.bodyWeightKg >= 20 && data.bodyWeightKg <= 200 &&
+        data.preferredGradeScale in ['v_scale', 'font'] &&
+        data.notes is string && data.notes.size() <= 2000 &&
+        isValidId(data.inviteCode) && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 24 &&
+        data.linkedUid is string && data.linkedUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExercisesList(arr) {
+      return arr is list && arr.size() <= 40 && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function isValidTrainingSession(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'authorUid',
+          'date', 'sessionType', 'durationMinutes', 'rpe', 'load',
+          'maxGradeIndex', 'problemsAttempted', 'problemsSent', 'readinessScore',
+          'exercisesOrRoutes', 'coachComments', 'athleteFeedback', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'authorUid',
+          'date', 'sessionType', 'durationMinutes', 'rpe', 'load',
+          'maxGradeIndex', 'problemsAttempted', 'problemsSent', 'readinessScore',
+          'exercisesOrRoutes', 'coachComments', 'athleteFeedback', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidId(data.athleteId) &&
+        data.athleteUid is string && data.athleteUid.size() <= 128 &&
+        isValidId(data.authorUid) &&
+        isValidDateStr(data.date) &&
+        data.sessionType in ['Limit Bouldering', 'Strength', 'Endurance', 'Technique', 'Board Climbing', 'Comp Simulation', 'Recovery'] &&
+        data.durationMinutes is number && data.durationMinutes >= 1 && data.durationMinutes <= 360 &&
+        data.rpe is number && data.rpe >= 1 && data.rpe <= 10 &&
+        data.load is number && data.load >= 1 && data.load <= 3600 &&
+        data.maxGradeIndex is number && data.maxGradeIndex >= 0 && data.maxGradeIndex <= 17 &&
+        data.problemsAttempted is number && data.problemsAttempted >= 0 && data.problemsAttempted <= 250 &&
+        data.problemsSent is number && data.problemsSent >= 0 && data.problemsSent <= 250 &&
+        data.readinessScore is number && data.readinessScore >= 1 && data.readinessScore <= 5 &&
+        isValidExercisesList(data.exercisesOrRoutes) &&
+        data.coachComments is string && data.coachComments.size() <= 1500 &&
+        data.athleteFeedback is string && data.athleteFeedback.size() <= 1500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBenchmarkTest(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'authorUid',
+          'date', 'testType', 'rawValue', 'addedWeightKg', 'bodyWeightKg',
+          'bwPercent', 'unit', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'authorUid',
+          'date', 'testType', 'rawValue', 'addedWeightKg', 'bodyWeightKg',
+          'bwPercent', 'unit', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidId(data.athleteId) &&
+        data.athleteUid is string && data.athleteUid.size() <= 128 &&
+        isValidId(data.authorUid) &&
+        isValidDateStr(data.date) &&
+        data.testType in ['max_hang_20mm', 'repeaters_7_3', 'weighted_pullup', 'pinch_lift', 'power_jump'] &&
+        data.rawValue is number && data.rawValue >= 0 && data.rawValue <= 500 &&
+        data.addedWeightKg is number && data.addedWeightKg >= -60 && data.addedWeightKg <= 200 &&
+        data.bodyWeightKg is number && data.bodyWeightKg >= 20 && data.bodyWeightKg <= 200 &&
+        data.bwPercent is number && data.bwPercent >= 0 && data.bwPercent <= 400 &&
+        data.unit in ['kg', 'seconds', 'cm'] &&
+        data.notes is string && data.notes.size() <= 600 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAssignedUids(arr) {
+      return arr is list && arr.size() <= 25 && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidWeekDays(arr) {
+      return arr is list && arr.size() == 7 && arr[0] is map;
+    }
+
+    function isValidMesocycle(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'title', 'phase', 'startDate', 'endDate',
+          'targetAthleteId', 'targetAthleteUid', 'assignedUids', 'notes',
+          'weekDays', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'title', 'phase', 'startDate', 'endDate',
+          'targetAthleteId', 'targetAthleteUid', 'assignedUids', 'notes',
+          'weekDays', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+        data.phase in ['Base', 'Strength', 'Power', 'Comp Peak', 'Deload'] &&
+        isValidDateStr(data.startDate) &&
+        isValidDateStr(data.endDate) &&
+        data.targetAthleteId is string && data.targetAthleteId.size() >= 1 && data.targetAthleteId.size() <= 128 &&
+        data.targetAthleteUid is string && data.targetAthleteUid.size() <= 128 &&
+        isValidAssignedUids(data.assignedUids) &&
+        data.notes is string && data.notes.size() <= 1200 &&
+        isValidWeekDays(data.weekDays) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // User Accounts & Isolated PII
+    // -------------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+
+      allow create: if isVerified() &&
+        isValidId(uid) &&
+        isOwner(uid) &&
+        isValidUserAccount(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            incoming().role == 'coach' &&
+            incoming().athleteId == '' &&
+            incoming().inviteCode == '' &&
+            existsAfter(/databases/$(database)/documents/teams/$(incoming().teamId)) &&
+            getAfter(/databases/$(database)/documents/teams/$(incoming().teamId)).data.coachId == request.auth.uid
+          ) ||
+          (
+            incoming().role == 'athlete' &&
+            isValidId(incoming().athleteId) &&
+            isValidId(incoming().inviteCode) &&
+            exists(/databases/$(database)/documents/invites/$(incoming().inviteCode)) &&
+            get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.teamId == incoming().teamId &&
+            get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.athleteId == incoming().athleteId &&
+            (
+              get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.claimedByUid == '' ||
+              get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.claimedByUid == request.auth.uid
+            ) &&
+            getAfter(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.claimedByUid == request.auth.uid
+          )
+        );
+
+      allow update: if isVerified() &&
+        isValidId(uid) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().role == existing().role &&
+        incoming().teamId == existing().teamId &&
+        incoming().athleteId == existing().athleteId &&
+        incoming().inviteCode == existing().inviteCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(uid);
+
+      match /private/info {
+        allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+        allow create: if isVerified() &&
+          isValidId(uid) &&
+          isOwner(uid) &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerified() &&
+          isValidId(uid) &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']))
+          );
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Invite Tokens (Get-Only by exact code; no list scraping)
+    // -------------------------------------------------------------------------
+    match /invites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode);
+
+      allow create: if isVerified() &&
+        isValidId(inviteCode) &&
+        isValidInvite(incoming()) &&
+        incoming().inviteCode == inviteCode &&
+        incoming().coachId == request.auth.uid &&
+        incoming().claimedByUid == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isTeamCoach(incoming().teamId);
+
+      allow update: if isVerified() &&
+        isValidId(inviteCode) &&
+        isValidInvite(incoming()) &&
+        incoming().inviteCode == existing().inviteCode &&
+        incoming().teamId == existing().teamId &&
+        incoming().coachId == existing().coachId &&
+        incoming().athleteId == existing().athleteId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().coachId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['athleteName', 'teamName', 'updatedAt'])
+          ) ||
+          (
+            (existing().claimedByUid == '' || existing().claimedByUid == request.auth.uid) &&
+            incoming().claimedByUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(inviteCode) && (existing().coachId == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // Teams & Subcollections
+    // -------------------------------------------------------------------------
+    match /teams/{teamId} {
+      allow get: if isSignedIn() && isValidId(teamId) && (
+        existing().coachId == request.auth.uid ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.teamId == teamId
+        ) ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && existing().coachId == request.auth.uid;
+
+      allow create: if isVerified() &&
+        isValidId(teamId) &&
+        isValidTeam(incoming()) &&
+        incoming().id == teamId &&
+        incoming().coachId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(teamId) &&
+        isValidTeam(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().coachId == existing().coachId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().coachId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'coachName', 'defaultGradeScale', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(teamId) && (existing().coachId == request.auth.uid || isAdmin());
+
+      // Athlete Profiles
+      match /athletes/{athleteId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(athleteId) && (
+          existing().coachId == request.auth.uid ||
+          existing().linkedUid == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          existing().coachId == request.auth.uid ||
+          existing().linkedUid == request.auth.uid
+        );
+
+        allow create: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(athleteId) &&
+          isValidAthleteProfile(incoming()) &&
+          incoming().id == athleteId &&
+          incoming().teamId == teamId &&
+          incoming().coachId == request.auth.uid &&
+          incoming().linkedUid == '' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isTeamCoach(teamId);
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(athleteId) &&
+          isValidAthleteProfile(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().coachId == existing().coachId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            // Action: Coach updates profile fields
+            (
+              existing().coachId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'age', 'primaryDiscipline', 'category', 'bodyWeightKg',
+                'preferredGradeScale', 'notes', 'updatedAt'
+              ])
+            ) ||
+            // Action: Athlete claims profile via invite token
+            (
+              existing().linkedUid == '' &&
+              incoming().linkedUid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt']) &&
+              exists(/databases/$(database)/documents/invites/$(existing().inviteCode)) &&
+              get(/databases/$(database)/documents/invites/$(existing().inviteCode)).data.teamId == teamId &&
+              get(/databases/$(database)/documents/invites/$(existing().inviteCode)).data.athleteId == athleteId
+            ) ||
+            // Action: Claimed athlete updates own body weight or grade scale preference
+            (
+              existing().linkedUid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['bodyWeightKg', 'preferredGradeScale', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(teamId) && isValidId(athleteId) && (existing().coachId == request.auth.uid || isAdmin());
+      }
+
+      // Training Sessions
+      match /sessions/{sessionId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(sessionId) && (
+          existing().coachId == request.auth.uid ||
+          existing().athleteUid == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          existing().coachId == request.auth.uid ||
+          existing().athleteUid == request.auth.uid
+        );
+
+        allow create: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(sessionId) &&
+          isValidTrainingSession(incoming()) &&
+          incoming().id == sessionId &&
+          incoming().teamId == teamId &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/teams/$(teamId)/athletes/$(incoming().athleteId)) &&
+          (
+            (
+              incoming().coachId == request.auth.uid &&
+              isTeamCoach(teamId)
+            ) ||
+            (
+              incoming().athleteUid == request.auth.uid &&
+              incoming().coachComments == '' &&
+              get(/databases/$(database)/documents/teams/$(teamId)/athletes/$(incoming().athleteId)).data.linkedUid == request.auth.uid &&
+              get(/databases/$(database)/documents/teams/$(teamId)/athletes/$(incoming().athleteId)).data.coachId == incoming().coachId
+            )
+          );
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(sessionId) &&
+          isValidTrainingSession(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().coachId == existing().coachId &&
+          incoming().athleteId == existing().athleteId &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            // Action: Coach reviews, comments, edits, or syncs athleteUid
+            (
+              existing().coachId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'athleteUid', 'date', 'sessionType', 'durationMinutes', 'rpe', 'load',
+                'maxGradeIndex', 'problemsAttempted', 'problemsSent', 'readinessScore',
+                'exercisesOrRoutes', 'coachComments', 'updatedAt'
+              ])
+            ) ||
+            // Action: Athlete updates own authored session workout & feedback
+            (
+              existing().athleteUid == request.auth.uid &&
+              existing().authorUid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'date', 'sessionType', 'durationMinutes', 'rpe', 'load',
+                'maxGradeIndex', 'problemsAttempted', 'problemsSent', 'readinessScore',
+                'exercisesOrRoutes', 'athleteFeedback', 'updatedAt'
+              ])
+            ) ||
+            // Action: Athlete adds feedback on a coach-logged session
+            (
+              existing().athleteUid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['athleteFeedback', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(teamId) && isValidId(sessionId) && (
+          existing().coachId == request.auth.uid ||
+          (existing().athleteUid == request.auth.uid && existing().authorUid == request.auth.uid) ||
+          isAdmin()
+        );
+      }
+
+      // Strength & Fingerboard Benchmarks
+      match /benchmarks/{benchmarkId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(benchmarkId) && (
+          existing().coachId == request.auth.uid ||
+          existing().athleteUid == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          existing().coachId == request.auth.uid ||
+          existing().athleteUid == request.auth.uid
+        );
+
+        allow create: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(benchmarkId) &&
+          isValidBenchmarkTest(incoming()) &&
+          incoming().id == benchmarkId &&
+          incoming().teamId == teamId &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/teams/$(teamId)/athletes/$(incoming().athleteId)) &&
+          (
+            (
+              incoming().coachId == request.auth.uid &&
+              isTeamCoach(teamId)
+            ) ||
+            (
+              incoming().athleteUid == request.auth.uid &&
+              get(/databases/$(database)/documents/teams/$(teamId)/athletes/$(incoming().athleteId)).data.linkedUid == request.auth.uid &&
+              get(/databases/$(database)/documents/teams/$(teamId)/athletes/$(incoming().athleteId)).data.coachId == incoming().coachId
+            )
+          );
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(benchmarkId) &&
+          isValidBenchmarkTest(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().coachId == existing().coachId &&
+          incoming().athleteId == existing().athleteId &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              existing().coachId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'athleteUid', 'date', 'testType', 'rawValue', 'addedWeightKg',
+                'bodyWeightKg', 'bwPercent', 'unit', 'notes', 'updatedAt'
+              ])
+            ) ||
+            (
+              existing().athleteUid == request.auth.uid &&
+              existing().authorUid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'date', 'testType', 'rawValue', 'addedWeightKg',
+                'bodyWeightKg', 'bwPercent', 'unit', 'notes', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(teamId) && isValidId(benchmarkId) && (
+          existing().coachId == request.auth.uid ||
+          (existing().athleteUid == request.auth.uid && existing().authorUid == request.auth.uid) ||
+          isAdmin()
+        );
+      }
+
+      // Weekly Mesocycles & Training Plans
+      match /mesocycles/{mesocycleId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(mesocycleId) && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids
+        );
+
+        allow create: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(mesocycleId) &&
+          isValidMesocycle(incoming()) &&
+          incoming().id == mesocycleId &&
+          incoming().teamId == teamId &&
+          incoming().coachId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isTeamCoach(teamId);
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(mesocycleId) &&
+          isValidMesocycle(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().coachId == existing().coachId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              existing().coachId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'phase', 'startDate', 'endDate', 'targetAthleteId',
+                'targetAthleteUid', 'assignedUids', 'notes', 'weekDays', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(teamId) && isValidId(mesocycleId) && (existing().coachId == request.auth.uid || isAdmin());
+      }
+    }
+  }
+}

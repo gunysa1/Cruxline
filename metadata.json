@@ -1,0 +1,6 @@
+{
+  "name": "Cruxline",
+  "description": "Competitive bouldering coaching workspace and athlete training portal for managing athlete profiles, session RPE loads, fingerboard benchmarks, and weekly mesocycles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
