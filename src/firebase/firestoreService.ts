@@ -9,6 +9,8 @@ import {
 } from 'firebase/firestore';
 import {
   SCHEMA_LIMITS,
+  type AthleteDebriefEntry,
+  type AthleteDossier,
   type AthleteProfile,
   type BenchmarkTest,
   type BenchmarkType,
@@ -18,11 +20,22 @@ import {
   type Invite,
   type Mesocycle,
   type MesocyclePhase,
+  type MobilityProtocol,
+  type MobilityProtocolItem,
+  type MobilityProtocolType,
+  type SeasonMilestone,
+  type SeasonPhaseTag,
   type SessionType,
+  type StaffRoleCategory,
+  type SupportStaffMember,
   type TrainingSession,
+  type TrainingSheet,
+  type TrainingSheetRow,
   type WeekDayPrescription,
+  type WeeklyCalendarBlock,
+  type WeeklyCalendarDay,
 } from '../types/climbing';
-import { createId, generateInviteCode } from '../utils/climbing';
+import { createId, daysAgoIso, generateInviteCode, todayIso } from '../utils/climbing';
 import { db, handleFirestoreError, OperationType } from './config';
 
 function clampString(val: string, maxLen: number): string {
@@ -667,12 +680,587 @@ export async function deleteMesocycle(teamId: string, mesocycleId: string): Prom
   }
 }
 
+export async function saveTrainingSheet(params: {
+  existingId?: string;
+  teamId: string;
+  coachId: string;
+  title: string;
+  startLabel: string;
+  targetAthleteId: string;
+  targetAthleteUid: string;
+  assignedUids: string[];
+  notes: string;
+  hasFeedbackCols?: boolean;
+  weekLabels: string[];
+  rows: TrainingSheetRow[];
+}): Promise<string> {
+  const safeTitle =
+    clampString(params.title, SCHEMA_LIMITS.MAX_SHEET_TITLE_LEN) || 'Training Sheet';
+  const safeStartLabel = clampString(params.startLabel, SCHEMA_LIMITS.MAX_SHEET_START_LEN);
+  const safeNotes = clampString(params.notes, SCHEMA_LIMITS.MAX_SHEET_NOTES_LEN);
+  const safeAssigned = Array.from(new Set(params.assignedUids.filter(Boolean))).slice(
+    0,
+    SCHEMA_LIMITS.MAX_ASSIGNED_UIDS
+  );
+  const safeWeekLabels = params.weekLabels
+    .slice(0, SCHEMA_LIMITS.MAX_SHEET_WEEKS)
+    .map((w, idx) => clampString(w, 60) || `Week ${idx + 1}`);
+  if (safeWeekLabels.length === 0) safeWeekLabels.push('Week 1');
+
+  const safeRows = params.rows
+    .slice(0, SCHEMA_LIMITS.MAX_SHEET_ROWS)
+    .map((r) => ({
+      id: clampString(r.id, 64) || createId('row'),
+      category: clampString(r.category, 120),
+      details: clampString(r.details, 800),
+      weekTargets: safeWeekLabels.map((_, idx) => clampString(r.weekTargets[idx] || '', 60)),
+      weekFeedback: safeWeekLabels.map((_, idx) =>
+        clampString(r.weekFeedback?.[idx] || '', 120)
+      ),
+      rowNote: clampString(r.rowNote || '', 200),
+      rowType: r.rowType === 'section' ? ('section' as const) : ('exercise' as const),
+      linkedSessionType: r.linkedSessionType || 'Strength',
+    }))
+    .filter((r) => r.category.length > 0 || r.details.length > 0);
+
+  if (safeRows.length === 0) {
+    safeRows.push({
+      id: createId('row'),
+      category: 'Training',
+      details: '',
+      weekTargets: safeWeekLabels.map(() => ''),
+      weekFeedback: safeWeekLabels.map(() => ''),
+      rowNote: '',
+      rowType: 'exercise',
+      linkedSessionType: 'Strength',
+    });
+  }
+
+  const hasFeedbackCols = Boolean(params.hasFeedbackCols);
+
+  if (params.existingId) {
+    const path = `teams/${params.teamId}/trainingSheets/${params.existingId}`;
+    try {
+      await updateDoc(doc(db, 'teams', params.teamId, 'trainingSheets', params.existingId), {
+        title: safeTitle,
+        startLabel: safeStartLabel,
+        targetAthleteId: params.targetAthleteId,
+        targetAthleteUid: params.targetAthleteUid,
+        assignedUids: safeAssigned,
+        notes: safeNotes,
+        hasFeedbackCols,
+        weekLabels: safeWeekLabels,
+        rows: safeRows,
+        updatedAt: serverTimestamp(),
+      });
+      return params.existingId;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  } else {
+    const sid = createId('sht');
+    const path = `teams/${params.teamId}/trainingSheets/${sid}`;
+    try {
+      await setDoc(doc(db, 'teams', params.teamId, 'trainingSheets', sid), {
+        id: sid,
+        teamId: params.teamId,
+        coachId: params.coachId,
+        title: safeTitle,
+        startLabel: safeStartLabel,
+        targetAthleteId: params.targetAthleteId,
+        targetAthleteUid: params.targetAthleteUid,
+        assignedUids: safeAssigned,
+        notes: safeNotes,
+        hasFeedbackCols,
+        weekLabels: safeWeekLabels,
+        rows: safeRows,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return sid;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+}
+
+export async function updateTrainingSheetFeedback(
+  teamId: string,
+  sheetId: string,
+  weekLabelsCount: number,
+  rows: TrainingSheetRow[]
+): Promise<void> {
+  const path = `teams/${teamId}/trainingSheets/${sheetId}`;
+  const safeRows = rows.slice(0, SCHEMA_LIMITS.MAX_SHEET_ROWS).map((r) => ({
+    id: clampString(r.id, 64) || createId('row'),
+    category: clampString(r.category, 120),
+    details: clampString(r.details, 800),
+    weekTargets: Array.from({ length: weekLabelsCount }, (_, idx) =>
+      clampString(r.weekTargets[idx] || '', 60)
+    ),
+    weekFeedback: Array.from({ length: weekLabelsCount }, (_, idx) =>
+      clampString(r.weekFeedback?.[idx] || '', 120)
+    ),
+    rowNote: clampString(r.rowNote || '', 200),
+    rowType: r.rowType === 'section' ? ('section' as const) : ('exercise' as const),
+    linkedSessionType: r.linkedSessionType || 'Strength',
+  }));
+
+  try {
+    await updateDoc(doc(db, 'teams', teamId, 'trainingSheets', sheetId), {
+      rows: safeRows,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteTrainingSheet(teamId: string, sheetId: string): Promise<void> {
+  const path = `teams/${teamId}/trainingSheets/${sheetId}`;
+  try {
+    await deleteDoc(doc(db, 'teams', teamId, 'trainingSheets', sheetId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function normalizeCalendarDays(startDate: string, days: WeeklyCalendarDay[]): WeeklyCalendarDay[] {
+  const fallbackStart = SCHEMA_LIMITS.DATE_REGEX.test(startDate) ? startDate : todayIso();
+  return Array.from({ length: 7 }, (_, idx) => {
+    const existing = days[idx];
+    const iso =
+      existing && SCHEMA_LIMITS.DATE_REGEX.test(existing.date)
+        ? existing.date
+        : daysAgoIso(-idx, fallbackStart);
+    return {
+      dayIndex: idx,
+      date: iso,
+      blocks: (existing?.blocks || [])
+        .slice(0, 10)
+        .map((b) => clampString(b, 140))
+        .filter(Boolean),
+      amSession: clampString(existing?.amSession || '', 300),
+      pmSession: clampString(existing?.pmSession || '', 300),
+      gradeRange: clampString(existing?.gradeRange || '', 60),
+      dailyGoal: clampString(existing?.dailyGoal || '', 300),
+      athleteSummary: clampString(existing?.athleteSummary || '', 1500),
+      hasPainFlag: Boolean(existing?.hasPainFlag),
+      painNote: clampString(existing?.painNote || '', 300),
+    };
+  });
+}
+
+export async function saveWeeklyCalendar(params: {
+  existingId?: string;
+  teamId: string;
+  coachId: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  targetAthleteId: string;
+  targetAthleteUid: string;
+  assignedUids: string[];
+  isCampMode: boolean;
+  weeklyGoals: string;
+  weeklyCoachNotes: string;
+  weeklyStrengthSummary: string;
+  days: WeeklyCalendarDay[];
+}): Promise<string> {
+  const safeStart = SCHEMA_LIMITS.DATE_REGEX.test(params.startDate) ? params.startDate : todayIso();
+  const safeEnd = SCHEMA_LIMITS.DATE_REGEX.test(params.endDate)
+    ? params.endDate
+    : daysAgoIso(-6, safeStart);
+  const safeTitle =
+    clampString(params.title, SCHEMA_LIMITS.MAX_SHEET_TITLE_LEN) || `${safeStart} – ${safeEnd}`;
+  const safeAssigned = Array.from(new Set(params.assignedUids.filter(Boolean))).slice(
+    0,
+    SCHEMA_LIMITS.MAX_ASSIGNED_UIDS
+  );
+  const safeDays = normalizeCalendarDays(safeStart, params.days);
+
+  if (params.existingId) {
+    const path = `teams/${params.teamId}/weeklyCalendars/${params.existingId}`;
+    try {
+      await updateDoc(doc(db, 'teams', params.teamId, 'weeklyCalendars', params.existingId), {
+        title: safeTitle,
+        startDate: safeStart,
+        endDate: safeEnd,
+        targetAthleteId: params.targetAthleteId,
+        targetAthleteUid: params.targetAthleteUid,
+        assignedUids: safeAssigned,
+        isCampMode: Boolean(params.isCampMode),
+        weeklyGoals: clampString(params.weeklyGoals, SCHEMA_LIMITS.MAX_CALENDAR_NOTES_LEN),
+        weeklyCoachNotes: clampString(params.weeklyCoachNotes, SCHEMA_LIMITS.MAX_CALENDAR_NOTES_LEN),
+        weeklyStrengthSummary: clampString(
+          params.weeklyStrengthSummary,
+          SCHEMA_LIMITS.MAX_CALENDAR_NOTES_LEN
+        ),
+        days: safeDays,
+        updatedAt: serverTimestamp(),
+      });
+      return params.existingId;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  } else {
+    const cid = createId('cal');
+    const path = `teams/${params.teamId}/weeklyCalendars/${cid}`;
+    try {
+      await setDoc(doc(db, 'teams', params.teamId, 'weeklyCalendars', cid), {
+        id: cid,
+        teamId: params.teamId,
+        coachId: params.coachId,
+        title: safeTitle,
+        startDate: safeStart,
+        endDate: safeEnd,
+        targetAthleteId: params.targetAthleteId,
+        targetAthleteUid: params.targetAthleteUid,
+        assignedUids: safeAssigned,
+        isCampMode: Boolean(params.isCampMode),
+        weeklyGoals: clampString(params.weeklyGoals, SCHEMA_LIMITS.MAX_CALENDAR_NOTES_LEN),
+        weeklyCoachNotes: clampString(params.weeklyCoachNotes, SCHEMA_LIMITS.MAX_CALENDAR_NOTES_LEN),
+        weeklyStrengthSummary: clampString(
+          params.weeklyStrengthSummary,
+          SCHEMA_LIMITS.MAX_CALENDAR_NOTES_LEN
+        ),
+        days: safeDays,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return cid;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+}
+
+export async function updateCalendarDaysOnly(
+  teamId: string,
+  calendarId: string,
+  startDate: string,
+  days: WeeklyCalendarDay[]
+): Promise<void> {
+  const path = `teams/${teamId}/weeklyCalendars/${calendarId}`;
+  const safeDays = normalizeCalendarDays(startDate, days);
+  try {
+    await updateDoc(doc(db, 'teams', teamId, 'weeklyCalendars', calendarId), {
+      days: safeDays,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteWeeklyCalendar(teamId: string, calendarId: string): Promise<void> {
+  const path = `teams/${teamId}/weeklyCalendars/${calendarId}`;
+  try {
+    await deleteDoc(doc(db, 'teams', teamId, 'weeklyCalendars', calendarId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveAthleteDossier(params: {
+  existsAlready: boolean;
+  teamId: string;
+  coachId: string;
+  athleteId: string;
+  athleteUid: string;
+  background: string;
+  shortTermGoals: string;
+  longTermGoals: string;
+  injuryHistory: string;
+  painManagementFocus: string;
+  availability: string;
+  debriefs: AthleteDebriefEntry[];
+}): Promise<void> {
+  const path = `teams/${params.teamId}/athleteDossiers/${params.athleteId}`;
+  const safeDebriefs = params.debriefs.slice(0, SCHEMA_LIMITS.MAX_DEBRIEFS).map((d) => ({
+    id: clampString(d.id, 64) || createId('deb'),
+    date: SCHEMA_LIMITS.DATE_REGEX.test(d.date) ? d.date : todayIso(),
+    title: clampString(d.title, 120) || 'Debrief',
+    conclusions: clampString(d.conclusions, 1500),
+  }));
+
+  if (params.existsAlready) {
+    try {
+      await updateDoc(doc(db, 'teams', params.teamId, 'athleteDossiers', params.athleteId), {
+        athleteUid: params.athleteUid,
+        background: clampString(params.background, SCHEMA_LIMITS.MAX_DOSSIER_FIELD_LEN),
+        shortTermGoals: clampString(params.shortTermGoals, SCHEMA_LIMITS.MAX_DOSSIER_FIELD_LEN),
+        longTermGoals: clampString(params.longTermGoals, SCHEMA_LIMITS.MAX_DOSSIER_FIELD_LEN),
+        injuryHistory: clampString(params.injuryHistory, SCHEMA_LIMITS.MAX_DOSSIER_FIELD_LEN),
+        painManagementFocus: clampString(
+          params.painManagementFocus,
+          SCHEMA_LIMITS.MAX_DOSSIER_FIELD_LEN
+        ),
+        availability: clampString(params.availability, SCHEMA_LIMITS.MAX_DOSSIER_FIELD_LEN),
+        debriefs: safeDebriefs,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  } else {
+    try {
+      await setDoc(doc(db, 'teams', params.teamId, 'athleteDossiers', params.athleteId), {
+        id: params.athleteId,
+        teamId: params.teamId,
+        coachId: params.coachId,
+        athleteId: params.athleteId,
+        athleteUid: params.athleteUid,
+        background: clampString(params.background, SCHEMA_LIMITS.MAX_DOSSIER_FIELD_LEN),
+        shortTermGoals: clampString(params.shortTermGoals, SCHEMA_LIMITS.MAX_DOSSIER_FIELD_LEN),
+        longTermGoals: clampString(params.longTermGoals, SCHEMA_LIMITS.MAX_DOSSIER_FIELD_LEN),
+        injuryHistory: clampString(params.injuryHistory, SCHEMA_LIMITS.MAX_DOSSIER_FIELD_LEN),
+        painManagementFocus: clampString(
+          params.painManagementFocus,
+          SCHEMA_LIMITS.MAX_DOSSIER_FIELD_LEN
+        ),
+        availability: clampString(params.availability, SCHEMA_LIMITS.MAX_DOSSIER_FIELD_LEN),
+        debriefs: safeDebriefs,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+}
+
+export async function saveMobilityProtocol(params: {
+  existingId?: string;
+  teamId: string;
+  coachId: string;
+  title: string;
+  protocolType: MobilityProtocolType;
+  targetAthleteId: string;
+  targetAthleteUid: string;
+  assignedUids: string[];
+  notes: string;
+  items: MobilityProtocolItem[];
+  weeklySplitMap: string[];
+}): Promise<string> {
+  const safeTitle =
+    clampString(params.title, SCHEMA_LIMITS.MAX_SHEET_TITLE_LEN) || 'Mobility Protocol';
+  const safeAssigned = Array.from(new Set(params.assignedUids.filter(Boolean))).slice(
+    0,
+    SCHEMA_LIMITS.MAX_ASSIGNED_UIDS
+  );
+  const safeItems = params.items
+    .slice(0, SCHEMA_LIMITS.MAX_PROTOCOL_ITEMS)
+    .map((item) => ({
+      id: clampString(item.id, 64) || createId('mob'),
+      splitCode: clampString(item.splitCode || '', 16),
+      category: clampString(item.category, 120),
+      details: clampString(item.details, 800),
+    }))
+    .filter((i) => i.category.length > 0 || i.details.length > 0);
+  const safeMap = Array.from({ length: 7 }, (_, idx) =>
+    clampString(params.weeklySplitMap[idx] || '', 120)
+  );
+
+  if (params.existingId) {
+    const path = `teams/${params.teamId}/mobilityProtocols/${params.existingId}`;
+    try {
+      await updateDoc(doc(db, 'teams', params.teamId, 'mobilityProtocols', params.existingId), {
+        title: safeTitle,
+        protocolType: params.protocolType,
+        targetAthleteId: params.targetAthleteId,
+        targetAthleteUid: params.targetAthleteUid,
+        assignedUids: safeAssigned,
+        notes: clampString(params.notes, SCHEMA_LIMITS.MAX_SHEET_NOTES_LEN),
+        items: safeItems,
+        weeklySplitMap: safeMap,
+        updatedAt: serverTimestamp(),
+      });
+      return params.existingId;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  } else {
+    const pid = createId('mob');
+    const path = `teams/${params.teamId}/mobilityProtocols/${pid}`;
+    try {
+      await setDoc(doc(db, 'teams', params.teamId, 'mobilityProtocols', pid), {
+        id: pid,
+        teamId: params.teamId,
+        coachId: params.coachId,
+        title: safeTitle,
+        protocolType: params.protocolType,
+        targetAthleteId: params.targetAthleteId,
+        targetAthleteUid: params.targetAthleteUid,
+        assignedUids: safeAssigned,
+        notes: clampString(params.notes, SCHEMA_LIMITS.MAX_SHEET_NOTES_LEN),
+        items: safeItems,
+        weeklySplitMap: safeMap,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return pid;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+}
+
+export async function deleteMobilityProtocol(teamId: string, protocolId: string): Promise<void> {
+  const path = `teams/${teamId}/mobilityProtocols/${protocolId}`;
+  try {
+    await deleteDoc(doc(db, 'teams', teamId, 'mobilityProtocols', protocolId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveSupportStaffMember(params: {
+  existingId?: string;
+  teamId: string;
+  coachId: string;
+  assignedUids: string[];
+  name: string;
+  roleCategory: StaffRoleCategory;
+  roleLabel: string;
+  contactInfo: string;
+  notes: string;
+}): Promise<string> {
+  const safeAssigned = Array.from(new Set(params.assignedUids.filter(Boolean))).slice(
+    0,
+    SCHEMA_LIMITS.MAX_ASSIGNED_UIDS
+  );
+  const safeName = clampString(params.name, SCHEMA_LIMITS.MAX_NAME_LEN) || 'Staff Member';
+  const safeRole = clampString(params.roleLabel, 80) || 'Support';
+
+  if (params.existingId) {
+    const path = `teams/${params.teamId}/staffContacts/${params.existingId}`;
+    try {
+      await updateDoc(doc(db, 'teams', params.teamId, 'staffContacts', params.existingId), {
+        assignedUids: safeAssigned,
+        name: safeName,
+        roleCategory: params.roleCategory,
+        roleLabel: safeRole,
+        contactInfo: clampString(params.contactInfo, 160),
+        notes: clampString(params.notes, 600),
+        updatedAt: serverTimestamp(),
+      });
+      return params.existingId;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  } else {
+    const cid = createId('stf');
+    const path = `teams/${params.teamId}/staffContacts/${cid}`;
+    try {
+      await setDoc(doc(db, 'teams', params.teamId, 'staffContacts', cid), {
+        id: cid,
+        teamId: params.teamId,
+        coachId: params.coachId,
+        assignedUids: safeAssigned,
+        name: safeName,
+        roleCategory: params.roleCategory,
+        roleLabel: safeRole,
+        contactInfo: clampString(params.contactInfo, 160),
+        notes: clampString(params.notes, 600),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return cid;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+}
+
+export async function deleteSupportStaffMember(teamId: string, contactId: string): Promise<void> {
+  const path = `teams/${teamId}/staffContacts/${contactId}`;
+  try {
+    await deleteDoc(doc(db, 'teams', teamId, 'staffContacts', contactId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveSeasonMilestone(params: {
+  existingId?: string;
+  teamId: string;
+  coachId: string;
+  assignedUids: string[];
+  title: string;
+  date: string;
+  phaseTag: SeasonPhaseTag;
+  category: string;
+  notes: string;
+}): Promise<string> {
+  const safeAssigned = Array.from(new Set(params.assignedUids.filter(Boolean))).slice(
+    0,
+    SCHEMA_LIMITS.MAX_ASSIGNED_UIDS
+  );
+  const safeTitle = clampString(params.title, 120) || 'Milestone';
+  const safeDate = SCHEMA_LIMITS.DATE_REGEX.test(params.date) ? params.date : todayIso();
+
+  if (params.existingId) {
+    const path = `teams/${params.teamId}/seasonMilestones/${params.existingId}`;
+    try {
+      await updateDoc(doc(db, 'teams', params.teamId, 'seasonMilestones', params.existingId), {
+        assignedUids: safeAssigned,
+        title: safeTitle,
+        date: safeDate,
+        phaseTag: params.phaseTag,
+        category: clampString(params.category, 60),
+        notes: clampString(params.notes, 800),
+        updatedAt: serverTimestamp(),
+      });
+      return params.existingId;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  } else {
+    const mid = createId('mls');
+    const path = `teams/${params.teamId}/seasonMilestones/${mid}`;
+    try {
+      await setDoc(doc(db, 'teams', params.teamId, 'seasonMilestones', mid), {
+        id: mid,
+        teamId: params.teamId,
+        coachId: params.coachId,
+        assignedUids: safeAssigned,
+        title: safeTitle,
+        date: safeDate,
+        phaseTag: params.phaseTag,
+        category: clampString(params.category, 60),
+        notes: clampString(params.notes, 800),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return mid;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+}
+
+export async function deleteSeasonMilestone(teamId: string, milestoneId: string): Promise<void> {
+  const path = `teams/${teamId}/seasonMilestones/${milestoneId}`;
+  try {
+    await deleteDoc(doc(db, 'teams', teamId, 'seasonMilestones', milestoneId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function syncLinkedAthleteRecords(params: {
   teamId: string;
   athletes: AthleteProfile[];
   sessions: TrainingSession[];
   benchmarks: BenchmarkTest[];
   mesocycles: Mesocycle[];
+  trainingSheets?: TrainingSheet[];
+  weeklyCalendars?: WeeklyCalendarBlock[];
+  athleteDossiers?: AthleteDossier[];
+  mobilityProtocols?: MobilityProtocol[];
+  staffContacts?: SupportStaffMember[];
+  seasonMilestones?: SeasonMilestone[];
 }): Promise<void> {
   const linkedByAthleteId = new Map<string, string>();
   const allLinkedUids: string[] = [];
@@ -683,6 +1271,11 @@ export async function syncLinkedAthleteRecords(params: {
       allLinkedUids.push(a.linkedUid);
     }
   }
+
+  const boundedSquadUids = Array.from(new Set(allLinkedUids)).slice(
+    0,
+    SCHEMA_LIMITS.MAX_ASSIGNED_UIDS
+  );
 
   const batch = writeBatch(db);
   let mutations = 0;
@@ -712,7 +1305,7 @@ export async function syncLinkedAthleteRecords(params: {
   for (const m of params.mesocycles) {
     const expectedUids =
       m.targetAthleteId === 'all'
-        ? allLinkedUids.slice(0, SCHEMA_LIMITS.MAX_ASSIGNED_UIDS)
+        ? boundedSquadUids
         : linkedByAthleteId.get(m.targetAthleteId)
           ? [linkedByAthleteId.get(m.targetAthleteId)!]
           : [];
@@ -723,6 +1316,99 @@ export async function syncLinkedAthleteRecords(params: {
         assignedUids: expectedUids,
         targetAthleteUid:
           m.targetAthleteId === 'all' ? '' : linkedByAthleteId.get(m.targetAthleteId) || '',
+        updatedAt: serverTimestamp(),
+      });
+      mutations += 1;
+    }
+  }
+
+  for (const s of params.trainingSheets || []) {
+    const expectedUids =
+      s.targetAthleteId === 'all'
+        ? boundedSquadUids
+        : linkedByAthleteId.get(s.targetAthleteId)
+          ? [linkedByAthleteId.get(s.targetAthleteId)!]
+          : [];
+    const currentSet = new Set(s.assignedUids);
+    const needsUpdate = expectedUids.some((u) => !currentSet.has(u));
+    if (needsUpdate) {
+      batch.update(doc(db, 'teams', params.teamId, 'trainingSheets', s.id), {
+        assignedUids: expectedUids,
+        targetAthleteUid:
+          s.targetAthleteId === 'all' ? '' : linkedByAthleteId.get(s.targetAthleteId) || '',
+        updatedAt: serverTimestamp(),
+      });
+      mutations += 1;
+    }
+  }
+
+  for (const cal of params.weeklyCalendars || []) {
+    const expectedUids =
+      cal.targetAthleteId === 'all'
+        ? boundedSquadUids
+        : linkedByAthleteId.get(cal.targetAthleteId)
+          ? [linkedByAthleteId.get(cal.targetAthleteId)!]
+          : [];
+    const currentSet = new Set(cal.assignedUids);
+    const needsUpdate = expectedUids.some((u) => !currentSet.has(u));
+    if (needsUpdate) {
+      batch.update(doc(db, 'teams', params.teamId, 'weeklyCalendars', cal.id), {
+        assignedUids: expectedUids,
+        targetAthleteUid:
+          cal.targetAthleteId === 'all' ? '' : linkedByAthleteId.get(cal.targetAthleteId) || '',
+        updatedAt: serverTimestamp(),
+      });
+      mutations += 1;
+    }
+  }
+
+  for (const dos of params.athleteDossiers || []) {
+    const targetUid = linkedByAthleteId.get(dos.athleteId) || '';
+    if (targetUid && dos.athleteUid !== targetUid) {
+      batch.update(doc(db, 'teams', params.teamId, 'athleteDossiers', dos.id), {
+        athleteUid: targetUid,
+        updatedAt: serverTimestamp(),
+      });
+      mutations += 1;
+    }
+  }
+
+  for (const mob of params.mobilityProtocols || []) {
+    const expectedUids =
+      mob.targetAthleteId === 'all'
+        ? boundedSquadUids
+        : linkedByAthleteId.get(mob.targetAthleteId)
+          ? [linkedByAthleteId.get(mob.targetAthleteId)!]
+          : [];
+    const currentSet = new Set(mob.assignedUids);
+    const needsUpdate = expectedUids.some((u) => !currentSet.has(u));
+    if (needsUpdate) {
+      batch.update(doc(db, 'teams', params.teamId, 'mobilityProtocols', mob.id), {
+        assignedUids: expectedUids,
+        targetAthleteUid:
+          mob.targetAthleteId === 'all' ? '' : linkedByAthleteId.get(mob.targetAthleteId) || '',
+        updatedAt: serverTimestamp(),
+      });
+      mutations += 1;
+    }
+  }
+
+  for (const stf of params.staffContacts || []) {
+    const currentSet = new Set(stf.assignedUids);
+    if (boundedSquadUids.some((u) => !currentSet.has(u))) {
+      batch.update(doc(db, 'teams', params.teamId, 'staffContacts', stf.id), {
+        assignedUids: boundedSquadUids,
+        updatedAt: serverTimestamp(),
+      });
+      mutations += 1;
+    }
+  }
+
+  for (const mls of params.seasonMilestones || []) {
+    const currentSet = new Set(mls.assignedUids);
+    if (boundedSquadUids.some((u) => !currentSet.has(u))) {
+      batch.update(doc(db, 'teams', params.teamId, 'seasonMilestones', mls.id), {
+        assignedUids: boundedSquadUids,
         updatedAt: serverTimestamp(),
       });
       mutations += 1;

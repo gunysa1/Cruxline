@@ -16,13 +16,19 @@ import {
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase/config';
 import { syncLinkedAthleteRecords } from '../firebase/firestoreService';
 import type {
+  AthleteDossier,
   AthleteProfile,
   BenchmarkTest,
   GradeScale,
   Mesocycle,
+  MobilityProtocol,
+  SeasonMilestone,
+  SupportStaffMember,
   Team,
   TrainingSession,
+  TrainingSheet,
   UserAccount,
+  WeeklyCalendarBlock,
 } from '../types/climbing';
 
 interface AuthContextValue {
@@ -34,6 +40,12 @@ interface AuthContextValue {
   sessions: TrainingSession[];
   benchmarks: BenchmarkTest[];
   mesocycles: Mesocycle[];
+  trainingSheets: TrainingSheet[];
+  weeklyCalendars: WeeklyCalendarBlock[];
+  athleteDossiers: AthleteDossier[];
+  mobilityProtocols: MobilityProtocol[];
+  staffContacts: SupportStaffMember[];
+  seasonMilestones: SeasonMilestone[];
   dataLoading: boolean;
   displayScale: GradeScale;
   setDisplayScale: (scale: GradeScale) => void;
@@ -53,6 +65,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [sessions, setSessions] = useState<TrainingSession[]>([]);
   const [benchmarks, setBenchmarks] = useState<BenchmarkTest[]>([]);
   const [mesocycles, setMesocycles] = useState<Mesocycle[]>([]);
+  const [trainingSheets, setTrainingSheets] = useState<TrainingSheet[]>([]);
+  const [weeklyCalendars, setWeeklyCalendars] = useState<WeeklyCalendarBlock[]>([]);
+  const [athleteDossiers, setAthleteDossiers] = useState<AthleteDossier[]>([]);
+  const [mobilityProtocols, setMobilityProtocols] = useState<MobilityProtocol[]>([]);
+  const [staffContacts, setStaffContacts] = useState<SupportStaffMember[]>([]);
+  const [seasonMilestones, setSeasonMilestones] = useState<SeasonMilestone[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
   const [displayScale, setDisplayScale] = useState<GradeScale>('v_scale');
 
@@ -95,6 +113,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setSessions([]);
         setBenchmarks([]);
         setMesocycles([]);
+        setTrainingSheets([]);
+        setWeeklyCalendars([]);
+        setAthleteDossiers([]);
+        setMobilityProtocols([]);
+        setStaffContacts([]);
+        setSeasonMilestones([]);
         setDataLoading(false);
         setAuthReady(true);
         return;
@@ -150,10 +174,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           where('assignedUids', 'array-contains', user.uid)
         );
 
+    const trainingSheetsQuery = isCoach
+      ? query(collection(db, 'teams', teamId, 'trainingSheets'), where('coachId', '==', user.uid))
+      : query(
+          collection(db, 'teams', teamId, 'trainingSheets'),
+          where('assignedUids', 'array-contains', user.uid)
+        );
+
+    const calendarsQuery = isCoach
+      ? query(collection(db, 'teams', teamId, 'weeklyCalendars'), where('coachId', '==', user.uid))
+      : query(
+          collection(db, 'teams', teamId, 'weeklyCalendars'),
+          where('assignedUids', 'array-contains', user.uid)
+        );
+
+    const dossiersQuery = isCoach
+      ? query(collection(db, 'teams', teamId, 'athleteDossiers'), where('coachId', '==', user.uid))
+      : query(collection(db, 'teams', teamId, 'athleteDossiers'), where('athleteUid', '==', user.uid));
+
+    const mobilityQuery = isCoach
+      ? query(collection(db, 'teams', teamId, 'mobilityProtocols'), where('coachId', '==', user.uid))
+      : query(
+          collection(db, 'teams', teamId, 'mobilityProtocols'),
+          where('assignedUids', 'array-contains', user.uid)
+        );
+
+    const staffQuery = isCoach
+      ? query(collection(db, 'teams', teamId, 'staffContacts'), where('coachId', '==', user.uid))
+      : query(
+          collection(db, 'teams', teamId, 'staffContacts'),
+          where('assignedUids', 'array-contains', user.uid)
+        );
+
+    const milestonesQuery = isCoach
+      ? query(collection(db, 'teams', teamId, 'seasonMilestones'), where('coachId', '==', user.uid))
+      : query(
+          collection(db, 'teams', teamId, 'seasonMilestones'),
+          where('assignedUids', 'array-contains', user.uid)
+        );
+
     let loadedCount = 0;
     const markLoaded = () => {
       loadedCount += 1;
-      if (loadedCount >= 4) {
+      if (loadedCount >= 10) {
         setDataLoading(false);
       }
     };
@@ -202,12 +265,91 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       (err) => handleFirestoreError(err, OperationType.LIST, `teams/${teamId}/mesocycles`)
     );
 
+    const unsubSheets = onSnapshot(
+      trainingSheetsQuery,
+      (snap) => {
+        const rows = snap.docs.map((d) => d.data() as TrainingSheet);
+        rows.sort((a, b) => {
+          const aSec = a.updatedAt?.seconds ?? 0;
+          const bSec = b.updatedAt?.seconds ?? 0;
+          return bSec - aSec;
+        });
+        setTrainingSheets(rows);
+        markLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `teams/${teamId}/trainingSheets`)
+    );
+
+    const unsubCalendars = onSnapshot(
+      calendarsQuery,
+      (snap) => {
+        const rows = snap.docs.map((d) => d.data() as WeeklyCalendarBlock);
+        rows.sort((a, b) => b.startDate.localeCompare(a.startDate));
+        setWeeklyCalendars(rows);
+        markLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `teams/${teamId}/weeklyCalendars`)
+    );
+
+    const unsubDossiers = onSnapshot(
+      dossiersQuery,
+      (snap) => {
+        const rows = snap.docs.map((d) => d.data() as AthleteDossier);
+        setAthleteDossiers(rows);
+        markLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `teams/${teamId}/athleteDossiers`)
+    );
+
+    const unsubMobility = onSnapshot(
+      mobilityQuery,
+      (snap) => {
+        const rows = snap.docs.map((d) => d.data() as MobilityProtocol);
+        rows.sort((a, b) => {
+          const aSec = a.updatedAt?.seconds ?? 0;
+          const bSec = b.updatedAt?.seconds ?? 0;
+          return bSec - aSec;
+        });
+        setMobilityProtocols(rows);
+        markLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `teams/${teamId}/mobilityProtocols`)
+    );
+
+    const unsubStaff = onSnapshot(
+      staffQuery,
+      (snap) => {
+        const rows = snap.docs.map((d) => d.data() as SupportStaffMember);
+        rows.sort((a, b) => a.name.localeCompare(b.name));
+        setStaffContacts(rows);
+        markLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `teams/${teamId}/staffContacts`)
+    );
+
+    const unsubMilestones = onSnapshot(
+      milestonesQuery,
+      (snap) => {
+        const rows = snap.docs.map((d) => d.data() as SeasonMilestone);
+        rows.sort((a, b) => a.date.localeCompare(b.date));
+        setSeasonMilestones(rows);
+        markLoaded();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, `teams/${teamId}/seasonMilestones`)
+    );
+
     return () => {
       unsubTeam();
       unsubAthletes();
       unsubSessions();
       unsubBenchmarks();
       unsubMesocycles();
+      unsubSheets();
+      unsubCalendars();
+      unsubDossiers();
+      unsubMobility();
+      unsubStaff();
+      unsubMilestones();
     };
   }, [authReady, user, userAccount]);
 
@@ -220,8 +362,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sessions,
       benchmarks,
       mesocycles,
+      trainingSheets,
+      weeklyCalendars,
+      athleteDossiers,
+      mobilityProtocols,
+      staffContacts,
+      seasonMilestones,
     });
-  }, [userAccount, dataLoading, athletes, sessions, benchmarks, mesocycles]);
+  }, [
+    userAccount,
+    dataLoading,
+    athletes,
+    sessions,
+    benchmarks,
+    mesocycles,
+    trainingSheets,
+    weeklyCalendars,
+    athleteDossiers,
+    mobilityProtocols,
+    staffContacts,
+    seasonMilestones,
+  ]);
 
   const signInWithGoogle = useCallback(async () => {
     await signInWithPopup(auth, googleProvider);
@@ -249,6 +410,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         sessions,
         benchmarks,
         mesocycles,
+        trainingSheets,
+        weeklyCalendars,
+        athleteDossiers,
+        mobilityProtocols,
+        staffContacts,
+        seasonMilestones,
         dataLoading,
         displayScale,
         setDisplayScale,

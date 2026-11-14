@@ -506,6 +506,438 @@
         "targetAthleteId", "targetAthleteUid", "assignedUids", "notes",
         "weekDays", "createdAt", "updatedAt"
       ]
+    },
+    "TrainingSheet": {
+      "title": "TrainingSheet",
+      "description": "Multi-week training progression matrix imported from Excel or created in the sheet editor.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coachId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "startLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "targetAthleteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "targetAthleteUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "assignedUids": {
+          "type": "array"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "hasFeedbackCols": {
+          "type": "boolean",
+          "description": "True when each week column has a paired athlete feedback column."
+        },
+        "weekLabels": {
+          "type": "array"
+        },
+        "rows": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id", "teamId", "coachId", "title", "startLabel", "targetAthleteId",
+        "targetAthleteUid", "assignedUids", "notes", "weekLabels", "rows",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "WeeklyCalendarBlock": {
+      "title": "WeeklyCalendarBlock",
+      "description": "Date-stamped Sunday-to-Saturday training week with stacked blocks, camp dual sessions, coaching notes, and inline athlete summaries with pain flags.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coachId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "startDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "endDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "targetAthleteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "targetAthleteUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "assignedUids": {
+          "type": "array"
+        },
+        "isCampMode": {
+          "type": "boolean"
+        },
+        "weeklyGoals": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "weeklyCoachNotes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "weeklyStrengthSummary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "days": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id", "teamId", "coachId", "title", "startDate", "endDate",
+        "targetAthleteId", "targetAthleteUid", "assignedUids", "isCampMode",
+        "weeklyGoals", "weeklyCoachNotes", "weeklyStrengthSummary", "days",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "AthleteDossier": {
+      "title": "AthleteDossier",
+      "description": "Structured qualitative intake, goals, injury history, pain focus, availability, and post-trip debriefs for an athlete.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coachId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "athleteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "athleteUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "background": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "shortTermGoals": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "longTermGoals": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "injuryHistory": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "painManagementFocus": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "availability": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "debriefs": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id", "teamId", "coachId", "athleteId", "athleteUid",
+        "background", "shortTermGoals", "longTermGoals", "injuryHistory",
+        "painManagementFocus", "availability", "debriefs", "createdAt", "updatedAt"
+      ]
+    },
+    "MobilityProtocol": {
+      "title": "MobilityProtocol",
+      "description": "Reusable flexibility/mobility routine or A/B/C/D strength split template mapped across the week.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coachId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "protocolType": {
+          "type": "string",
+          "enum": ["mobility", "split_template"]
+        },
+        "targetAthleteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "targetAthleteUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "assignedUids": {
+          "type": "array"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "items": {
+          "type": "array"
+        },
+        "weeklySplitMap": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id", "teamId", "coachId", "title", "protocolType", "targetAthleteId",
+        "targetAthleteUid", "assignedUids", "notes", "items", "weeklySplitMap",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "SupportStaffMember": {
+      "title": "SupportStaffMember",
+      "description": "Medical, nutrition, WADA, and delegation support contacts for the squad.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coachId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "assignedUids": {
+          "type": "array"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "roleCategory": {
+          "type": "string",
+          "enum": ["medical", "nutrition", "wada", "delegation", "coaching", "other"]
+        },
+        "roleLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "contactInfo": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id", "teamId", "coachId", "assignedUids", "name", "roleCategory",
+        "roleLabel", "contactInfo", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "SeasonMilestone": {
+      "title": "SeasonMilestone",
+      "description": "Annual season competition, camp, and periodization phase milestones.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teamId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coachId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "assignedUids": {
+          "type": "array"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "phaseTag": {
+          "type": "string",
+          "enum": [
+            "competition", "base_strength", "max_strength", "power",
+            "base_endurance", "route_endurance", "high_intensity_interval",
+            "treatment", "deload"
+          ]
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id", "teamId", "coachId", "assignedUids", "title", "date",
+        "phaseTag", "category", "notes", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -540,6 +972,30 @@
     "/teams/{teamId}/mesocycles/{mesocycleId}": {
       "schema": { "$ref": "#/entities/Mesocycle" },
       "description": "Weekly mesocycle and training plan prescriptions."
+    },
+    "/teams/{teamId}/trainingSheets/{sheetId}": {
+      "schema": { "$ref": "#/entities/TrainingSheet" },
+      "description": "Multi-week training progression matrices imported from Excel or created inline."
+    },
+    "/teams/{teamId}/weeklyCalendars/{calendarId}": {
+      "schema": { "$ref": "#/entities/WeeklyCalendarBlock" },
+      "description": "Dated weekly training calendars with stacked blocks, camp dual sessions, and inline athlete summaries."
+    },
+    "/teams/{teamId}/athleteDossiers/{athleteId}": {
+      "schema": { "$ref": "#/entities/AthleteDossier" },
+      "description": "Structured athlete intake background, goals, injury history, availability, and post-trip debriefs."
+    },
+    "/teams/{teamId}/mobilityProtocols/{protocolId}": {
+      "schema": { "$ref": "#/entities/MobilityProtocol" },
+      "description": "Flexibility/mobility routines and A/B/C/D weekly split templates."
+    },
+    "/teams/{teamId}/staffContacts/{contactId}": {
+      "schema": { "$ref": "#/entities/SupportStaffMember" },
+      "description": "Squad medical, nutrition, WADA, and delegation support staff contacts."
+    },
+    "/teams/{teamId}/seasonMilestones/{milestoneId}": {
+      "schema": { "$ref": "#/entities/SeasonMilestone" },
+      "description": "Annual season competition calendar and periodization phase milestones."
     }
   }
 }

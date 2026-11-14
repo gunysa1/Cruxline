@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, Search, UserPlus } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Search, UserPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import type { AthleteProfile } from '../../types/climbing';
@@ -20,18 +20,27 @@ export function SquadOverviewView({
   onOpenAddAthlete,
   onOpenLogSessionForAthlete,
 }: SquadOverviewViewProps) {
-  const { athletes, sessions, benchmarks, mesocycles, displayScale, dataLoading } = useAuth();
+  const { athletes, sessions, benchmarks, mesocycles, weeklyCalendars, displayScale, dataLoading } =
+    useAuth();
   const { t, tDiscipline, tPhase, tReadiness } = useLanguage();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ReadinessStatus>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const enriched = useMemo(() => {
-    return athletes.map((athlete) => ({
-      athlete,
-      metrics: computeAthleteMetrics(athlete, sessions, benchmarks),
-    }));
-  }, [athletes, sessions, benchmarks]);
+    return athletes.map((athlete) => {
+      const metrics = computeAthleteMetrics(athlete, sessions, benchmarks);
+      const painFlagCount = weeklyCalendars.reduce((sum, cal) => {
+        if (cal.targetAthleteId !== athlete.id) return sum;
+        return sum + cal.days.filter((d) => d.hasPainFlag).length;
+      }, 0);
+      return {
+        athlete,
+        metrics,
+        painFlagCount,
+      };
+    });
+  }, [athletes, sessions, benchmarks, weeklyCalendars]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -57,7 +66,8 @@ export function SquadOverviewView({
     const flaggedCount = enriched.filter(
       (item) =>
         item.metrics.readinessStatus === 'High Load' ||
-        item.metrics.readinessStatus === 'Deload Due'
+        item.metrics.readinessStatus === 'Deload Due' ||
+        item.painFlagCount > 0
     ).length;
     const linkedCount = enriched.filter((item) => Boolean(item.athlete.linkedUid)).length;
     return { total7dSessions, avgAcuteLoad, flaggedCount, linkedCount };
@@ -232,7 +242,7 @@ export function SquadOverviewView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {filtered.map(({ athlete, metrics }) => (
+                {filtered.map(({ athlete, metrics, painFlagCount }) => (
                   <tr
                     key={athlete.id}
                     onClick={() => onSelectAthlete(athlete)}
@@ -269,7 +279,15 @@ export function SquadOverviewView({
                       </span>
                     </td>
                     <td className={`py-2.5 px-3 whitespace-nowrap ${getStatusClass(metrics.readinessStatus)}`}>
-                      {tReadiness(metrics.readinessStatus)}
+                      <span>{tReadiness(metrics.readinessStatus)}</span>
+                      {painFlagCount > 0 && (
+                        <span className="ms-2 inline-flex items-center gap-1 text-red-700 font-semibold">
+                          <AlertTriangle className="w-3 h-3" />
+                          <span>
+                            {painFlagCount} {t('painAlertsCount')}
+                          </span>
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       {athlete.linkedUid ? (

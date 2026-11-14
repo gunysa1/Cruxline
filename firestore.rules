@@ -234,6 +234,190 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidWeekLabels(arr) {
+      return arr is list && arr.size() >= 1 && arr.size() <= 16 && arr[0] is string;
+    }
+
+    function isValidSheetRows(arr) {
+      return arr is list && arr.size() >= 1 && arr.size() <= 50 && arr[0] is map;
+    }
+
+    function isValidTrainingSheet(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'title', 'startLabel', 'targetAthleteId',
+          'targetAthleteUid', 'assignedUids', 'notes', 'weekLabels', 'rows',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'title', 'startLabel', 'targetAthleteId',
+          'targetAthleteUid', 'assignedUids', 'notes', 'hasFeedbackCols', 'weekLabels', 'rows',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.startLabel is string && data.startLabel.size() <= 60 &&
+        data.targetAthleteId is string && data.targetAthleteId.size() >= 1 && data.targetAthleteId.size() <= 128 &&
+        data.targetAthleteUid is string && data.targetAthleteUid.size() <= 128 &&
+        isValidAssignedUids(data.assignedUids) &&
+        data.notes is string && data.notes.size() <= 1500 &&
+        (!('hasFeedbackCols' in data) || data.hasFeedbackCols is bool) &&
+        isValidWeekLabels(data.weekLabels) &&
+        isValidSheetRows(data.rows) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCalendarDays(arr) {
+      return arr is list && arr.size() == 7 && arr[0] is map;
+    }
+
+    function isValidWeeklyCalendar(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'title', 'startDate', 'endDate',
+          'targetAthleteId', 'targetAthleteUid', 'assignedUids', 'isCampMode',
+          'weeklyGoals', 'weeklyCoachNotes', 'weeklyStrengthSummary', 'days',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'title', 'startDate', 'endDate',
+          'targetAthleteId', 'targetAthleteUid', 'assignedUids', 'isCampMode',
+          'weeklyGoals', 'weeklyCoachNotes', 'weeklyStrengthSummary', 'days',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        isValidDateStr(data.startDate) &&
+        isValidDateStr(data.endDate) &&
+        data.targetAthleteId is string && data.targetAthleteId.size() >= 1 && data.targetAthleteId.size() <= 128 &&
+        data.targetAthleteUid is string && data.targetAthleteUid.size() <= 128 &&
+        isValidAssignedUids(data.assignedUids) &&
+        data.isCampMode is bool &&
+        data.weeklyGoals is string && data.weeklyGoals.size() <= 2000 &&
+        data.weeklyCoachNotes is string && data.weeklyCoachNotes.size() <= 2000 &&
+        data.weeklyStrengthSummary is string && data.weeklyStrengthSummary.size() <= 2000 &&
+        isValidCalendarDays(data.days) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDebriefsList(arr) {
+      return arr is list && arr.size() <= 25 && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function isValidAthleteDossier(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid',
+          'background', 'shortTermGoals', 'longTermGoals', 'injuryHistory',
+          'painManagementFocus', 'availability', 'debriefs', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid',
+          'background', 'shortTermGoals', 'longTermGoals', 'injuryHistory',
+          'painManagementFocus', 'availability', 'debriefs', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidId(data.athleteId) &&
+        data.athleteId == data.id &&
+        data.athleteUid is string && data.athleteUid.size() <= 128 &&
+        data.background is string && data.background.size() <= 2500 &&
+        data.shortTermGoals is string && data.shortTermGoals.size() <= 2500 &&
+        data.longTermGoals is string && data.longTermGoals.size() <= 2500 &&
+        data.injuryHistory is string && data.injuryHistory.size() <= 2500 &&
+        data.painManagementFocus is string && data.painManagementFocus.size() <= 2500 &&
+        data.availability is string && data.availability.size() <= 2500 &&
+        isValidDebriefsList(data.debriefs) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProtocolItems(arr) {
+      return arr is list && arr.size() <= 40 && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function isValidWeeklySplitMap(arr) {
+      return arr is list && arr.size() == 7 && arr[0] is string;
+    }
+
+    function isValidMobilityProtocol(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'title', 'protocolType', 'targetAthleteId',
+          'targetAthleteUid', 'assignedUids', 'notes', 'items', 'weeklySplitMap',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'title', 'protocolType', 'targetAthleteId',
+          'targetAthleteUid', 'assignedUids', 'notes', 'items', 'weeklySplitMap',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.protocolType in ['mobility', 'split_template'] &&
+        data.targetAthleteId is string && data.targetAthleteId.size() >= 1 && data.targetAthleteId.size() <= 128 &&
+        data.targetAthleteUid is string && data.targetAthleteUid.size() <= 128 &&
+        isValidAssignedUids(data.assignedUids) &&
+        data.notes is string && data.notes.size() <= 1500 &&
+        isValidProtocolItems(data.items) &&
+        isValidWeeklySplitMap(data.weeklySplitMap) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSupportStaffMember(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'assignedUids', 'name', 'roleCategory',
+          'roleLabel', 'contactInfo', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'assignedUids', 'name', 'roleCategory',
+          'roleLabel', 'contactInfo', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidAssignedUids(data.assignedUids) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.roleCategory in ['medical', 'nutrition', 'wada', 'delegation', 'coaching', 'other'] &&
+        data.roleLabel is string && data.roleLabel.size() >= 1 && data.roleLabel.size() <= 80 &&
+        data.contactInfo is string && data.contactInfo.size() <= 160 &&
+        data.notes is string && data.notes.size() <= 600 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSeasonMilestone(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'assignedUids', 'title', 'date',
+          'phaseTag', 'category', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'assignedUids', 'title', 'date',
+          'phaseTag', 'category', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidAssignedUids(data.assignedUids) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        isValidDateStr(data.date) &&
+        data.phaseTag in [
+          'competition', 'base_strength', 'max_strength', 'power',
+          'base_endurance', 'route_endurance', 'high_intensity_interval',
+          'treatment', 'deload'
+        ] &&
+        data.category is string && data.category.size() <= 60 &&
+        data.notes is string && data.notes.size() <= 800 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // User Accounts & Isolated PII
     // -------------------------------------------------------------------------
@@ -648,6 +832,300 @@ service cloud.firestore {
           );
 
         allow delete: if isVerified() && isValidId(teamId) && isValidId(mesocycleId) && (existing().coachId == request.auth.uid || isAdmin());
+      }
+
+      // Multi-Week Training Matrices / Imported Excel Sheets
+      match /trainingSheets/{sheetId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(sheetId) && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids
+        );
+
+        allow create: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(sheetId) &&
+          isValidTrainingSheet(incoming()) &&
+          incoming().id == sheetId &&
+          incoming().teamId == teamId &&
+          incoming().coachId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isTeamCoach(teamId);
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(sheetId) &&
+          isValidTrainingSheet(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().coachId == existing().coachId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              existing().coachId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'startLabel', 'targetAthleteId', 'targetAthleteUid',
+                'assignedUids', 'notes', 'hasFeedbackCols', 'weekLabels', 'rows', 'updatedAt'
+              ])
+            ) ||
+            (
+              request.auth.uid in existing().assignedUids &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['rows', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(teamId) && isValidId(sheetId) && (existing().coachId == request.auth.uid || isAdmin());
+      }
+
+      // Dated Weekly Calendars (with Inline Daily Summaries & Camp Mode)
+      match /weeklyCalendars/{calendarId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(calendarId) && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids
+        );
+
+        allow create: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(calendarId) &&
+          isValidWeeklyCalendar(incoming()) &&
+          incoming().id == calendarId &&
+          incoming().teamId == teamId &&
+          incoming().coachId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isTeamCoach(teamId);
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(calendarId) &&
+          isValidWeeklyCalendar(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().coachId == existing().coachId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            // Action: Coach updates full calendar week structure
+            (
+              existing().coachId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'startDate', 'endDate', 'targetAthleteId', 'targetAthleteUid',
+                'assignedUids', 'isCampMode', 'weeklyGoals', 'weeklyCoachNotes',
+                'weeklyStrengthSummary', 'days', 'updatedAt'
+              ])
+            ) ||
+            // Action: Linked athlete edits inline daily summary & pain flags
+            (
+              request.auth.uid in existing().assignedUids &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['days', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(teamId) && isValidId(calendarId) && (existing().coachId == request.auth.uid || isAdmin());
+      }
+
+      // Structured Athlete Dossiers (Intake, Goals, Injuries, Debriefs)
+      match /athleteDossiers/{athleteId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(athleteId) && (
+          existing().coachId == request.auth.uid ||
+          existing().athleteUid == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          existing().coachId == request.auth.uid ||
+          existing().athleteUid == request.auth.uid
+        );
+
+        allow create: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(athleteId) &&
+          isValidAthleteDossier(incoming()) &&
+          incoming().id == athleteId &&
+          incoming().athleteId == athleteId &&
+          incoming().teamId == teamId &&
+          incoming().coachId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/teams/$(teamId)/athletes/$(athleteId)) &&
+          isTeamCoach(teamId);
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(athleteId) &&
+          isValidAthleteDossier(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().coachId == existing().coachId &&
+          incoming().athleteId == existing().athleteId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              existing().coachId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'athleteUid', 'background', 'shortTermGoals', 'longTermGoals',
+                'injuryHistory', 'painManagementFocus', 'availability', 'debriefs', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(teamId) && isValidId(athleteId) && (existing().coachId == request.auth.uid || isAdmin());
+      }
+
+      // Mobility Protocols & A/B/C/D Workout Split Templates
+      match /mobilityProtocols/{protocolId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(protocolId) && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids
+        );
+
+        allow create: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(protocolId) &&
+          isValidMobilityProtocol(incoming()) &&
+          incoming().id == protocolId &&
+          incoming().teamId == teamId &&
+          incoming().coachId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isTeamCoach(teamId);
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(protocolId) &&
+          isValidMobilityProtocol(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().coachId == existing().coachId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              existing().coachId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'protocolType', 'targetAthleteId', 'targetAthleteUid',
+                'assignedUids', 'notes', 'items', 'weeklySplitMap', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(teamId) && isValidId(protocolId) && (existing().coachId == request.auth.uid || isAdmin());
+      }
+
+      // Squad Support Staff Contacts
+      match /staffContacts/{contactId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(contactId) && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids
+        );
+
+        allow create: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(contactId) &&
+          isValidSupportStaffMember(incoming()) &&
+          incoming().id == contactId &&
+          incoming().teamId == teamId &&
+          incoming().coachId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isTeamCoach(teamId);
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(contactId) &&
+          isValidSupportStaffMember(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().coachId == existing().coachId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              existing().coachId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'assignedUids', 'name', 'roleCategory', 'roleLabel', 'contactInfo', 'notes', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(teamId) && isValidId(contactId) && (existing().coachId == request.auth.uid || isAdmin());
+      }
+
+      // Season Competition & Periodization Milestones
+      match /seasonMilestones/{milestoneId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(milestoneId) && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids
+        );
+
+        allow create: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(milestoneId) &&
+          isValidSeasonMilestone(incoming()) &&
+          incoming().id == milestoneId &&
+          incoming().teamId == teamId &&
+          incoming().coachId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isTeamCoach(teamId);
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(milestoneId) &&
+          isValidSeasonMilestone(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().teamId == existing().teamId &&
+          incoming().coachId == existing().coachId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            isAdmin() ||
+            (
+              existing().coachId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'assignedUids', 'title', 'date', 'phaseTag', 'category', 'notes', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(teamId) && isValidId(milestoneId) && (existing().coachId == request.auth.uid || isAdmin());
       }
     }
   }

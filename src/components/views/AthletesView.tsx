@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Check,
   Copy,
@@ -11,12 +12,23 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { deleteAthleteProfile, updateAthleteProfile } from '../../firebase/firestoreService';
-import type { AthleteProfile, BenchmarkType, TrainingSession } from '../../types/climbing';
+import {
+  deleteAthleteProfile,
+  saveAthleteDossier,
+  updateAthleteProfile,
+} from '../../firebase/firestoreService';
+import type {
+  AthleteDebriefEntry,
+  AthleteProfile,
+  BenchmarkType,
+  TrainingSession,
+} from '../../types/climbing';
 import {
   BENCHMARK_PROTOCOLS,
   computeAthleteMetrics,
+  createId,
   formatGrade,
+  todayIso,
 } from '../../utils/climbing';
 import {
   GradePerformanceChart,
@@ -43,21 +55,174 @@ export function AthletesView({
   onInspectSession,
   onOpenLogBenchmark,
 }: AthletesViewProps) {
-  const { team, athletes, sessions, benchmarks, mesocycles, displayScale } = useAuth();
+  const {
+    user,
+    userAccount,
+    team,
+    athletes,
+    sessions,
+    benchmarks,
+    mesocycles,
+    weeklyCalendars,
+    athleteDossiers,
+    displayScale,
+  } = useAuth();
   const { t, tDiscipline, tSessionType, tPhase, tDayName, tBenchmark, formatDate } = useLanguage();
-  const [detailTab, setDetailTab] = useState<'sessions' | 'progress' | 'benchmarks' | 'plan'>(
-    'sessions'
-  );
+  const isCoach = userAccount?.role === 'coach';
+
+  const [detailTab, setDetailTab] = useState<
+    'sessions' | 'progress' | 'benchmarks' | 'plan' | 'dossier'
+  >('sessions');
   const [notesDraft, setNotesDraft] = useState('');
   const [editingNotesFor, setEditingNotesFor] = useState<string | null>(null);
   const [savingNotes, setSavingNotes] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [strengthType, setStrengthType] = useState<BenchmarkType>('max_hang_20mm');
 
+  // Dossier editing state
+  const [editingDossier, setEditingDossier] = useState(false);
+  const [dosBackground, setDosBackground] = useState('');
+  const [dosShortGoals, setDosShortGoals] = useState('');
+  const [dosLongGoals, setDosLongGoals] = useState('');
+  const [dosInjuryHistory, setDosInjuryHistory] = useState('');
+  const [dosPainFocus, setDosPainFocus] = useState('');
+  const [dosAvailability, setDosAvailability] = useState('');
+  const [savingDossier, setSavingDossier] = useState(false);
+
+  // Add debrief form state
+  const [debriefFormOpen, setDebriefFormOpen] = useState(false);
+  const [debDate, setDebDate] = useState(todayIso());
+  const [debTitle, setDebTitle] = useState('');
+  const [debConclusions, setDebConclusions] = useState('');
+  const [savingDebrief, setSavingDebrief] = useState(false);
+
   const selectedAthlete = useMemo(
     () => athletes.find((a) => a.id === selectedAthleteId) || null,
     [athletes, selectedAthleteId]
   );
+
+  const selectedDossier = useMemo(
+    () =>
+      selectedAthlete
+        ? athleteDossiers.find((d) => d.athleteId === selectedAthlete.id) || null
+        : null,
+    [selectedAthlete, athleteDossiers]
+  );
+
+  const athletePainAlerts = useMemo(() => {
+    if (!selectedAthlete) return [];
+    const alerts: Array<{
+      date: string;
+      calendarTitle: string;
+      painNote: string;
+      summary: string;
+    }> = [];
+    for (const cal of weeklyCalendars) {
+      if (cal.targetAthleteId !== selectedAthlete.id && cal.targetAthleteId !== 'all') continue;
+      for (const day of cal.days) {
+        if (day.hasPainFlag) {
+          alerts.push({
+            date: day.date,
+            calendarTitle: cal.title,
+            painNote: day.painNote,
+            summary: day.athleteSummary,
+          });
+        }
+      }
+    }
+    return alerts.sort((a, b) => b.date.localeCompare(a.date));
+  }, [selectedAthlete, weeklyCalendars]);
+
+  useEffect(() => {
+    setEditingDossier(false);
+    setDebriefFormOpen(false);
+  }, [selectedAthleteId]);
+
+  const openDossierEditor = () => {
+    setDosBackground(selectedDossier?.background || '');
+    setDosShortGoals(selectedDossier?.shortTermGoals || '');
+    setDosLongGoals(selectedDossier?.longTermGoals || '');
+    setDosInjuryHistory(selectedDossier?.injuryHistory || '');
+    setDosPainFocus(selectedDossier?.painManagementFocus || '');
+    setDosAvailability(selectedDossier?.availability || '');
+    setEditingDossier(true);
+  };
+
+  const handleSaveDossier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!team || !selectedAthlete || !user) return;
+    setSavingDossier(true);
+    try {
+      await saveAthleteDossier({
+        existsAlready: Boolean(selectedDossier),
+        teamId: team.id,
+        coachId: selectedAthlete.coachId || user.uid,
+        athleteId: selectedAthlete.id,
+        athleteUid: selectedAthlete.linkedUid || '',
+        background: dosBackground,
+        shortTermGoals: dosShortGoals,
+        longTermGoals: dosLongGoals,
+        injuryHistory: dosInjuryHistory,
+        painManagementFocus: dosPainFocus,
+        availability: dosAvailability,
+        debriefs: selectedDossier?.debriefs || [],
+      });
+      setEditingDossier(false);
+    } finally {
+      setSavingDossier(false);
+    }
+  };
+
+  const handleSaveDebrief = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!team || !selectedAthlete || !user) return;
+    setSavingDebrief(true);
+    try {
+      const nextEntry: AthleteDebriefEntry = {
+        id: createId('deb'),
+        date: debDate,
+        title: debTitle.trim(),
+        conclusions: debConclusions.trim(),
+      };
+      await saveAthleteDossier({
+        existsAlready: Boolean(selectedDossier),
+        teamId: team.id,
+        coachId: selectedAthlete.coachId || user.uid,
+        athleteId: selectedAthlete.id,
+        athleteUid: selectedAthlete.linkedUid || '',
+        background: selectedDossier?.background || '',
+        shortTermGoals: selectedDossier?.shortTermGoals || '',
+        longTermGoals: selectedDossier?.longTermGoals || '',
+        injuryHistory: selectedDossier?.injuryHistory || '',
+        painManagementFocus: selectedDossier?.painManagementFocus || '',
+        availability: selectedDossier?.availability || '',
+        debriefs: [nextEntry, ...(selectedDossier?.debriefs || [])],
+      });
+      setDebTitle('');
+      setDebConclusions('');
+      setDebriefFormOpen(false);
+    } finally {
+      setSavingDebrief(false);
+    }
+  };
+
+  const handleDeleteDebrief = async (debId: string) => {
+    if (!team || !selectedAthlete || !selectedDossier || !user) return;
+    await saveAthleteDossier({
+      existsAlready: true,
+      teamId: team.id,
+      coachId: selectedAthlete.coachId || user.uid,
+      athleteId: selectedAthlete.id,
+      athleteUid: selectedAthlete.linkedUid || '',
+      background: selectedDossier.background,
+      shortTermGoals: selectedDossier.shortTermGoals,
+      longTermGoals: selectedDossier.longTermGoals,
+      injuryHistory: selectedDossier.injuryHistory,
+      painManagementFocus: selectedDossier.painManagementFocus,
+      availability: selectedDossier.availability,
+      debriefs: selectedDossier.debriefs.filter((d) => d.id !== debId),
+    });
+  };
 
   const athleteSessions = useMemo(
     () =>
@@ -189,6 +354,17 @@ export function AthletesView({
                     </button>
                   )}
                 </span>
+                {athletePainAlerts.length > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 font-medium text-red-700">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <span>
+                        {athletePainAlerts.length} {t('painReportedAlert')}
+                      </span>
+                    </span>
+                  </>
+                )}
               </div>
             </div>
 
@@ -286,6 +462,13 @@ export function AthletesView({
               { id: 'progress', label: t('tabProgressGrades') },
               { id: 'benchmarks', label: `${t('tabBenchmarks')} (${athleteBenchmarks.length})` },
               { id: 'plan', label: t('tabTrainingPlan') },
+              {
+                id: 'dossier',
+                label:
+                  athletePainAlerts.length > 0
+                    ? `${t('tabDossierInjuries')} (${athletePainAlerts.length})`
+                    : t('tabDossierInjuries'),
+              },
             ] as const
           ).map((tab) => (
             <button
@@ -506,6 +689,354 @@ export function AthletesView({
             )}
           </div>
         )}
+
+        {detailTab === 'dossier' && (
+          <div className="space-y-6">
+            {/* Auto-surfaced Calendar Pain Flags */}
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle
+                    className={`w-4 h-4 ${
+                      athletePainAlerts.length > 0 ? 'text-red-600' : 'text-slate-400'
+                    }`}
+                  />
+                  <h3 className="font-display text-sm font-semibold text-slate-900">
+                    {t('calendarPainFlagsTitle')} ({athletePainAlerts.length})
+                  </h3>
+                </div>
+              </div>
+              {athletePainAlerts.length === 0 ? (
+                <div className="p-6 text-xs text-slate-500">{t('noCalendarPainFlags')}</div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {athletePainAlerts.map((al, idx) => (
+                    <div key={idx} className="px-6 py-3.5 text-xs bg-amber-50/30">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-semibold text-red-700 tabular-nums">
+                          {formatDate(al.date)}
+                        </span>
+                        <span className="text-slate-400">·</span>
+                        <span className="font-medium text-slate-800">{al.calendarTitle}</span>
+                      </div>
+                      <p className="text-slate-700 mt-1 whitespace-pre-line">
+                        {al.painNote || al.summary}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Structured Intake Dossier */}
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                <h3 className="font-display text-sm font-semibold text-slate-900">
+                  {t('tabDossierInjuries')}
+                </h3>
+                {isCoach && !editingDossier && (
+                  <button
+                    type="button"
+                    onClick={openDossierEditor}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>{t('editDossierBtn')}</span>
+                  </button>
+                )}
+              </div>
+
+              {editingDossier && isCoach ? (
+                <form onSubmit={handleSaveDossier} className="p-6 space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        {t('dossierBackground')}
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={2500}
+                        value={dosBackground}
+                        onChange={(e) => setDosBackground(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        {t('dossierAvailability')}
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={2500}
+                        value={dosAvailability}
+                        onChange={(e) => setDosAvailability(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        {t('dossierShortGoals')}
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={2500}
+                        value={dosShortGoals}
+                        onChange={(e) => setDosShortGoals(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        {t('dossierLongGoals')}
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={2500}
+                        value={dosLongGoals}
+                        onChange={(e) => setDosLongGoals(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        {t('dossierInjuryHistory')}
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={2500}
+                        value={dosInjuryHistory}
+                        onChange={(e) => setDosInjuryHistory(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        {t('dossierPainFocus')}
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={2500}
+                        value={dosPainFocus}
+                        onChange={(e) => setDosPainFocus(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-900"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setEditingDossier(false)}
+                      className="px-3.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 cursor-pointer"
+                    >
+                      {t('cancel')}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingDossier}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{savingDossier ? t('saving') : t('saveDossierBtn')}</span>
+                    </button>
+                  </div>
+                </form>
+              ) : !selectedDossier ||
+                (!selectedDossier.background &&
+                  !selectedDossier.shortTermGoals &&
+                  !selectedDossier.longTermGoals &&
+                  !selectedDossier.injuryHistory &&
+                  !selectedDossier.painManagementFocus &&
+                  !selectedDossier.availability) ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  <p>{t('noDossierYet')}</p>
+                </div>
+              ) : (
+                <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
+                  {selectedDossier.background && (
+                    <div>
+                      <div className="font-semibold text-slate-700 mb-1">
+                        {t('dossierBackground')}
+                      </div>
+                      <p className="text-slate-600 whitespace-pre-line leading-relaxed">
+                        {selectedDossier.background}
+                      </p>
+                    </div>
+                  )}
+                  {selectedDossier.availability && (
+                    <div>
+                      <div className="font-semibold text-slate-700 mb-1">
+                        {t('dossierAvailability')}
+                      </div>
+                      <p className="text-slate-600 whitespace-pre-line leading-relaxed">
+                        {selectedDossier.availability}
+                      </p>
+                    </div>
+                  )}
+                  {selectedDossier.shortTermGoals && (
+                    <div>
+                      <div className="font-semibold text-slate-700 mb-1">
+                        {t('dossierShortGoals')}
+                      </div>
+                      <p className="text-slate-600 whitespace-pre-line leading-relaxed">
+                        {selectedDossier.shortTermGoals}
+                      </p>
+                    </div>
+                  )}
+                  {selectedDossier.longTermGoals && (
+                    <div>
+                      <div className="font-semibold text-slate-700 mb-1">
+                        {t('dossierLongGoals')}
+                      </div>
+                      <p className="text-slate-600 whitespace-pre-line leading-relaxed">
+                        {selectedDossier.longTermGoals}
+                      </p>
+                    </div>
+                  )}
+                  {selectedDossier.injuryHistory && (
+                    <div>
+                      <div className="font-semibold text-slate-700 mb-1">
+                        {t('dossierInjuryHistory')}
+                      </div>
+                      <p className="text-slate-600 whitespace-pre-line leading-relaxed">
+                        {selectedDossier.injuryHistory}
+                      </p>
+                    </div>
+                  )}
+                  {selectedDossier.painManagementFocus && (
+                    <div>
+                      <div className="font-semibold text-red-700 mb-1">
+                        {t('dossierPainFocus')}
+                      </div>
+                      <p className="text-slate-700 whitespace-pre-line leading-relaxed">
+                        {selectedDossier.painManagementFocus}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Post-Trip & Comp Debriefs */}
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                <h3 className="font-display text-sm font-semibold text-slate-900">
+                  {t('dossierDebriefsTitle')} ({selectedDossier?.debriefs.length || 0})
+                </h3>
+                {isCoach && (
+                  <button
+                    type="button"
+                    onClick={() => setDebriefFormOpen((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{t('addDebriefBtn')}</span>
+                  </button>
+                )}
+              </div>
+
+              {debriefFormOpen && isCoach && (
+                <form
+                  onSubmit={handleSaveDebrief}
+                  className="p-6 bg-slate-50/70 border-b border-slate-200 space-y-3"
+                >
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        {t('debriefDateLabel')}
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={debDate}
+                        onChange={(e) => setDebDate(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-xs text-slate-900"
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        {t('debriefTitleLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={120}
+                        value={debTitle}
+                        onChange={(e) => setDebTitle(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-900"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      {t('debriefConclusionsLabel')}
+                    </label>
+                    <textarea
+                      rows={3}
+                      required
+                      maxLength={1500}
+                      value={debConclusions}
+                      onChange={(e) => setDebConclusions(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-900"
+                    />
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDebriefFormOpen(false)}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-600 cursor-pointer"
+                    >
+                      {t('cancel')}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingDebrief}
+                      className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{savingDebrief ? t('saving') : t('saveChanges')}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {!selectedDossier || selectedDossier.debriefs.length === 0 ? (
+                <div className="p-6 text-xs text-slate-500">—</div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {selectedDossier.debriefs.map((deb) => (
+                    <div
+                      key={deb.id}
+                      className="px-6 py-4 flex items-start justify-between gap-4 text-xs"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-slate-500 tabular-nums">
+                            {formatDate(deb.date)}
+                          </span>
+                          <span className="text-slate-400">·</span>
+                          <span className="font-semibold text-slate-900">{deb.title}</span>
+                        </div>
+                        <p className="text-slate-700 mt-1.5 whitespace-pre-line leading-relaxed">
+                          {deb.conclusions}
+                        </p>
+                      </div>
+                      {isCoach && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteDebrief(deb.id)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer shrink-0"
+                          aria-label="Remove debrief"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -549,6 +1080,10 @@ export function AthletesView({
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {athletes.map((athlete) => {
             const metrics = computeAthleteMetrics(athlete, sessions, benchmarks);
+            const cardPainCount = weeklyCalendars.reduce((sum, cal) => {
+              if (cal.targetAthleteId !== athlete.id) return sum;
+              return sum + cal.days.filter((d) => d.hasPainFlag).length;
+            }, 0);
             return (
               <div
                 key={athlete.id}
@@ -599,14 +1134,24 @@ export function AthletesView({
                   )}
                 </div>
 
-                <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <div className="font-mono text-slate-700 tabular-nums">
-                    {metrics.totalSessions} {t('sessionsWord')} ·{' '}
-                    <span dir="ltr">
-                      {metrics.latestMaxGradeIndex !== null
-                        ? formatGrade(metrics.latestMaxGradeIndex, displayScale)
-                        : t('noGrade')}
+                <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-xs gap-2">
+                  <div className="font-mono text-slate-700 tabular-nums flex items-center gap-2">
+                    <span>
+                      {metrics.totalSessions} {t('sessionsWord')} ·{' '}
+                      <span dir="ltr">
+                        {metrics.latestMaxGradeIndex !== null
+                          ? formatGrade(metrics.latestMaxGradeIndex, displayScale)
+                          : t('noGrade')}
+                      </span>
                     </span>
+                    {cardPainCount > 0 && (
+                      <span className="inline-flex items-center gap-1 text-red-700 font-sans font-semibold">
+                        <AlertTriangle className="w-3 h-3" />
+                        <span>
+                          {cardPainCount} {t('painAlertsCount')}
+                        </span>
+                      </span>
+                    )}
                   </div>
                   <button
                     type="button"

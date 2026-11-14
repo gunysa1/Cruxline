@@ -1,12 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   BENCHMARK_I18N,
+  CALENDAR_DAY_NAME_I18N,
   DAY_NAME_I18N,
   DISCIPLINE_I18N,
   PHASE_I18N,
   READINESS_I18N,
   RPE_I18N,
+  SEASON_PHASE_I18N,
   SESSION_TYPE_I18N,
+  STAFF_ROLE_I18N,
   UI_TEXT,
   type Language,
   type UiKey,
@@ -15,7 +18,9 @@ import type {
   BenchmarkType,
   Discipline,
   MesocyclePhase,
+  SeasonPhaseTag,
   SessionType,
+  StaffRoleCategory,
 } from '../types/climbing';
 import type { ReadinessStatus } from '../utils/climbing';
 
@@ -30,6 +35,9 @@ interface LanguageContextValue {
   tReadiness: (r: ReadinessStatus) => string;
   tRpe: (rpe: number) => string;
   tDayName: (dayIndex: number) => string;
+  tCalendarDayName: (dayIndex: number) => string;
+  tStaffRole: (role: StaffRoleCategory) => string;
+  tSeasonPhase: (phase: SeasonPhaseTag) => string;
   tBenchmark: (b: BenchmarkType) => { label: string; shortLabel: string; description: string };
   formatDate: (iso: string) => string;
   formatShort: (iso: string) => string;
@@ -74,6 +82,18 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     (idx: number) => DAY_NAME_I18N[lang][idx] || DAY_NAME_I18N.en[idx] || '',
     [lang]
   );
+  const tCalendarDayName = useCallback(
+    (idx: number) => CALENDAR_DAY_NAME_I18N[lang][idx] || CALENDAR_DAY_NAME_I18N.en[idx] || '',
+    [lang]
+  );
+  const tStaffRole = useCallback(
+    (role: StaffRoleCategory) => STAFF_ROLE_I18N[lang][role] || role,
+    [lang]
+  );
+  const tSeasonPhase = useCallback(
+    (phase: SeasonPhaseTag) => SEASON_PHASE_I18N[lang][phase] || phase,
+    [lang]
+  );
   const tBenchmark = useCallback((b: BenchmarkType) => BENCHMARK_I18N[lang][b], [lang]);
 
   const formatDate = useCallback(
@@ -116,6 +136,9 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
         tReadiness,
         tRpe,
         tDayName,
+        tCalendarDayName,
+        tStaffRole,
+        tSeasonPhase,
         tBenchmark,
         formatDate,
         formatShort,

@@ -152,6 +152,156 @@ export interface Mesocycle {
   updatedAt?: Timestamp;
 }
 
+export interface TrainingSheetRow {
+  id: string;
+  category: string;
+  details: string;
+  weekTargets: string[];
+  weekFeedback?: string[];
+  rowNote?: string;
+  rowType?: 'exercise' | 'section';
+  linkedSessionType: SessionType;
+}
+
+export interface TrainingSheet {
+  id: string;
+  teamId: string;
+  coachId: string;
+  title: string;
+  startLabel: string;
+  targetAthleteId: string; // 'all' or specific athleteId
+  targetAthleteUid: string;
+  assignedUids: string[];
+  notes: string;
+  hasFeedbackCols?: boolean;
+  weekLabels: string[];
+  rows: TrainingSheetRow[];
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface WeeklyCalendarDay {
+  dayIndex: number; // 0 = Sun .. 6 = Sat
+  date: string; // YYYY-MM-DD
+  blocks: string[]; // stacked daily training blocks
+  amSession: string; // camp dual-session morning
+  pmSession: string; // camp dual-session afternoon
+  gradeRange: string; // optional grade bracket (e.g. 7b+ - 8a+)
+  dailyGoal: string; // מטרות
+  athleteSummary: string; // סיכום
+  hasPainFlag: boolean;
+  painNote: string;
+}
+
+export interface WeeklyCalendarBlock {
+  id: string;
+  teamId: string;
+  coachId: string;
+  title: string;
+  startDate: string; // YYYY-MM-DD (Sunday)
+  endDate: string; // YYYY-MM-DD (Saturday)
+  targetAthleteId: string;
+  targetAthleteUid: string;
+  assignedUids: string[];
+  isCampMode: boolean;
+  weeklyGoals: string;
+  weeklyCoachNotes: string;
+  weeklyStrengthSummary: string;
+  days: WeeklyCalendarDay[]; // always 7 days Sun-Sat
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface AthleteDebriefEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  conclusions: string;
+}
+
+export interface AthleteDossier {
+  id: string; // matches athleteId
+  teamId: string;
+  coachId: string;
+  athleteId: string;
+  athleteUid: string;
+  background: string;
+  shortTermGoals: string;
+  longTermGoals: string;
+  injuryHistory: string;
+  painManagementFocus: string;
+  availability: string;
+  debriefs: AthleteDebriefEntry[];
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export type MobilityProtocolType = 'mobility' | 'split_template';
+
+export interface MobilityProtocolItem {
+  id: string;
+  splitCode: string; // e.g., '', 'A', 'B', 'C', 'D'
+  category: string; // Exercise name or workout type
+  details: string; // Prescription / sets / reps / rest
+}
+
+export interface MobilityProtocol {
+  id: string;
+  teamId: string;
+  coachId: string;
+  title: string;
+  protocolType: MobilityProtocolType;
+  targetAthleteId: string;
+  targetAthleteUid: string;
+  assignedUids: string[];
+  notes: string;
+  items: MobilityProtocolItem[];
+  weeklySplitMap: string[]; // 7 slots Sun..Sat
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export type StaffRoleCategory = 'medical' | 'nutrition' | 'wada' | 'delegation' | 'coaching' | 'other';
+
+export interface SupportStaffMember {
+  id: string;
+  teamId: string;
+  coachId: string;
+  assignedUids: string[];
+  name: string;
+  roleCategory: StaffRoleCategory;
+  roleLabel: string;
+  contactInfo: string;
+  notes: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export type SeasonPhaseTag =
+  | 'competition'
+  | 'base_strength'
+  | 'max_strength'
+  | 'power'
+  | 'base_endurance'
+  | 'route_endurance'
+  | 'high_intensity_interval'
+  | 'treatment'
+  | 'deload';
+
+export interface SeasonMilestone {
+  id: string;
+  teamId: string;
+  coachId: string;
+  assignedUids: string[];
+  title: string;
+  date: string; // YYYY-MM-DD
+  phaseTag: SeasonPhaseTag;
+  category: string;
+  notes: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
 export const SCHEMA_LIMITS = {
   ID_REGEX: /^[a-zA-Z0-9_-]+$/,
   DATE_REGEX: /^\d{4}-\d{2}-\d{2}$/,
@@ -163,6 +313,15 @@ export const SCHEMA_LIMITS = {
   MAX_BENCHMARK_NOTES_LEN: 600,
   MAX_MESOCYCLE_TITLE_LEN: 100,
   MAX_MESOCYCLE_NOTES_LEN: 1200,
+  MAX_SHEET_TITLE_LEN: 120,
+  MAX_SHEET_START_LEN: 60,
+  MAX_SHEET_NOTES_LEN: 1500,
+  MAX_SHEET_WEEKS: 16,
+  MAX_SHEET_ROWS: 50,
+  MAX_CALENDAR_NOTES_LEN: 2000,
+  MAX_DOSSIER_FIELD_LEN: 2500,
+  MAX_DEBRIEFS: 25,
+  MAX_PROTOCOL_ITEMS: 40,
   MAX_EXERCISES: 40,
   MAX_ASSIGNED_UIDS: 25,
   MIN_DURATION: 1,

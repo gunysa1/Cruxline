@@ -14,9 +14,11 @@ import {
 
 export interface SessionPrefill {
   athleteId?: string;
+  date?: string;
   sessionType?: SessionType;
   durationMinutes?: number;
   drills?: string[];
+  exercises?: ExerciseOrRouteItem[];
 }
 
 interface LogSessionDrawerProps {
@@ -79,7 +81,7 @@ export function LogSessionDrawer({
         prefill?.athleteId ||
         (!isCoach ? userAccount?.athleteId || athletes[0]?.id || '' : athletes[0]?.id || '');
       setAthleteId(defaultAthlete);
-      setDate(todayIso());
+      setDate(prefill?.date || todayIso());
       setSessionType(prefill?.sessionType || 'Limit Bouldering');
       setDurationMinutes(String(prefill?.durationMinutes || 90));
       setRpe(7);
@@ -88,14 +90,16 @@ export function LogSessionDrawer({
       setProblemsSent('9');
       setReadinessScore(4);
       setExercisesOrRoutes(
-        (prefill?.drills || []).map((dr) => ({
-          id: createId('ex'),
-          name: dr,
-          gradeIndex: null,
-          setsReps: '3 sets',
-          attempts: 1,
-          sent: true,
-        }))
+        prefill?.exercises && prefill.exercises.length > 0
+          ? prefill.exercises
+          : (prefill?.drills || []).map((dr) => ({
+              id: createId('ex'),
+              name: dr,
+              gradeIndex: null,
+              setsReps: '3 sets',
+              attempts: 1,
+              sent: true,
+            }))
       );
       setCoachComments('');
       setAthleteFeedback('');
