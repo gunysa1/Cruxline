@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { newEmptyBlock, newRow, resizeBlockWeeks, groupRowsByCategory, currentWeekIndex, MAX_BLOCK_WEEKS } from './blockEdit';
+import { newEmptyBlock, newRow, resizeBlockWeeks, groupRowsByCategory, currentWeekIndex, MAX_BLOCK_WEEKS, savedBlockIdFromKey } from './blockEdit';
 import type { PlannerBlock } from './types';
 
 const base = (): PlannerBlock => ({
@@ -51,5 +51,10 @@ describe('blockEdit', () => {
   it('currentWeekIndex', () => {
     expect(currentWeekIndex(base(), '2026-11-08')).toBe(1);
     expect(currentWeekIndex(base(), '2026-11-22')).toBeNull();
+  });
+  it('savedBlockIdFromKey', () => {
+    expect(savedBlockIdFromKey('a1|blk_x')).toBe('blk_x');
+    expect(savedBlockIdFromKey('a1|new')).toBeNull();
+    expect(savedBlockIdFromKey('')).toBeNull();
   });
 });

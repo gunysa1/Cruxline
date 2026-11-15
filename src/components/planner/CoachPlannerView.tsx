@@ -3,7 +3,7 @@ import { collection, getDocs, query, where } from 'firebase/firestore';
 import { ChevronLeft, ChevronRight, Copy, Plus, Save, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { currentWeekIndex, newEmptyBlock, type BlockDraft } from '../../planner/blockEdit';
+import { currentWeekIndex, newEmptyBlock, savedBlockIdFromKey, type BlockDraft } from '../../planner/blockEdit';
 import { addDays, weekStart } from '../../planner/dates';
 import { copyBlock, deleteBlock, getPlannerDb, saveBlock } from '../../planner/plannerService';
 import type { PlannerBlock } from '../../planner/types';
@@ -53,7 +53,11 @@ export function CoachPlannerView() {
     setDraft(null);
     setAthleteId(id);
   };
-  const moveWeek = (n: number) => setSunday((s) => addDays(s, n * 7));
+  const moveWeek = (n: number) => {
+    if (!confirmDiscard()) return;
+    setDraft(null);
+    setSunday((s) => addDays(s, n * 7));
+  };
 
   const startNew = () => {
     if (!athlete || !confirmDiscard()) return;
@@ -65,7 +69,7 @@ export function CoachPlannerView() {
     setSaving(true);
     setError('');
     try {
-      const existingId = shownKey.endsWith('|new') ? undefined : (shown as PlannerBlock).id;
+      const existingId = savedBlockIdFromKey(shownKey) ?? undefined;
       const id = await saveBlock(teamId, coachId, { ...shown, id: existingId });
       setDraft({ key: `${effectiveAthleteId}|${id}`, value: shown, dirty: false });
     } catch (err) {
@@ -77,9 +81,10 @@ export function CoachPlannerView() {
   };
 
   const onDelete = async () => {
-    if (!data.block || !teamId || !window.confirm(t('plannerDeleteConfirm'))) return;
+    const id = savedBlockIdFromKey(shownKey);
+    if (!id || !teamId || !window.confirm(t('plannerDeleteConfirm'))) return;
     try {
-      await deleteBlock(teamId, data.block.id);
+      await deleteBlock(teamId, id);
       setDraft(null);
     } catch (err) {
       console.error(err);
@@ -145,7 +150,7 @@ export function CoachPlannerView() {
                 <Save className="w-3.5 h-3.5" />
                 {saving ? t('plannerSaving') : t('plannerSave')}
               </button>
-              {data.block && !shownKey.endsWith('|new') && (
+              {savedBlockIdFromKey(shownKey) && (
                 <button type="button" className={`${btn} text-red-600`} onClick={onDelete}>
                   <Trash2 className="w-3.5 h-3.5" />
                   {t('plannerDeleteBlock')}

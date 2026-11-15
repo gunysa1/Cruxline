@@ -64,3 +64,9 @@ export function groupRowsByCategory(rows: BlockRow[]): Array<{ category: string;
 export function currentWeekIndex(block: Pick<PlannerBlock, 'startDate' | 'weekCount'>, sunday: string): number | null {
   return blockWeekIndex(block, sunday);
 }
+
+/** Saved block id behind a draft key (`${athleteId}|${blockId|'new'}`), or null for an unsaved new block. */
+export function savedBlockIdFromKey(key: string): string | null {
+  const id = key.slice(key.indexOf('|') + 1);
+  return !id || id === 'new' ? null : id;
+}
