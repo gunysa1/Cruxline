@@ -114,3 +114,19 @@ export function retryableOps(
       return { kind: 'upsert', session: { ...op.session, sync: { ...op.session.sync, eventId: known } } };
     });
 }
+
+/**
+ * The calendar a sync run for `athleteId` may write to: this run's own cache entry, else the
+ * planning snapshot captured at run start — only if it belongs to the same athlete. '' means
+ * "create one". Never consult the latest (possibly switched) snapshot here.
+ */
+export function runCalendarId(
+  athleteId: string,
+  runStartPlanning: { athleteId: string; googleCalendarId: string } | null,
+  cache: ReadonlyMap<string, string>,
+): string {
+  const cached = cache.get(athleteId);
+  if (cached) return cached;
+  if (runStartPlanning && runStartPlanning.athleteId === athleteId) return runStartPlanning.googleCalendarId || '';
+  return '';
+}

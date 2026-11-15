@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as calendarApi from './calendarApi';
 import { getAccessToken, isCalendarConfigured, preloadGis } from './googleAuth';
-import { attemptKey, planSyncOps, retryableOps, runSync } from './syncEngine';
+import { attemptKey, planSyncOps, retryableOps, runCalendarId, runSync } from './syncEngine';
 import { removePlannedSession, setPlanningCalendarId, updateSessionSync } from '../planner/plannerService';
 import type { AthletePlanning, PlannedSession } from '../planner/types';
 
@@ -99,51 +99,58 @@ export function useCalendarSync(args: Args): CalendarSync {
       return; // nothing written: sessions stay pending and are counted as "not synced"
     }
 
-    const { teamId, coachId, athleteId, athleteName } = a;
+    // Everything below uses the run-start snapshot `a`, never latest.current (athlete may switch).
+    const { teamId, coachId, athleteId, athleteName, planning } = a;
+    const switched = () => latest.current.athleteId !== athleteId;
     let calendarId = '';
-    await runSync(
-      {
-        getToken: async () => {
-          try {
-            return await getAccessToken({ interactive: false });
-          } catch (e) {
-            setNeedsReconnect(true);
-            throw e;
-          }
-        },
-        api: calendarApi,
-        ensureCalendar: async () => {
-          const known = calendarIds.current.get(athleteId) || latest.current.planning?.googleCalendarId || '';
-          if (known) return (calendarId = known);
-          const t = await getAccessToken({ interactive: false });
-          const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-          const created = await calendarApi.createCalendar(t, `Cruxline · ${athleteName}`, tz);
-          const stored = await setPlanningCalendarId(teamId, coachId, athleteId, created);
-          calendarIds.current.set(athleteId, stored);
-          return (calendarId = stored);
-        },
-        save: async (s) => {
-          if (s.sync.state === 'error') failed.current.set(s.id, attemptKey(s));
-          else failed.current.delete(s.id);
-          if (s.sync.state === 'synced' && s.sync.eventId) knownEventIds.current.set(s.id, s.sync.eventId);
-          const exists = await updateSessionSync(teamId, s.id, s.sync);
-          if (!exists && s.sync.state === 'synced' && s.sync.eventId && calendarId) {
-            // Deleted in Cruxline while its event was being created: don't leave the event behind.
-            try {
-              await calendarApi.deleteEvent(await getAccessToken({ interactive: false }), calendarId, s.sync.eventId);
-            } catch (e) {
-              console.error('calendar sync: orphan event cleanup failed', s.id, e);
-            }
-          }
-        },
-        remove: async (s) => {
-          knownEventIds.current.delete(s.id);
-          failed.current.delete(s.id);
-          await removePlannedSession(teamId, s.id);
-        },
+    let tokenFailed = false;
+    const deps: Parameters<typeof runSync>[0] = {
+      getToken: async () => {
+        try {
+          return await getAccessToken({ interactive: false });
+        } catch (e) {
+          tokenFailed = true;
+          setNeedsReconnect(true);
+          throw e;
+        }
       },
-      ops,
-    );
+      api: calendarApi,
+      ensureCalendar: async () => {
+        const known = runCalendarId(athleteId, planning, calendarIds.current);
+        if (known) return (calendarId = known);
+        const t = await getAccessToken({ interactive: false });
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const created = await calendarApi.createCalendar(t, `Cruxline · ${athleteName}`, tz);
+        const stored = await setPlanningCalendarId(teamId, coachId, athleteId, created);
+        calendarIds.current.set(athleteId, stored);
+        return (calendarId = stored);
+      },
+      save: async (s) => {
+        if (s.sync.state === 'error') failed.current.set(s.id, attemptKey(s));
+        else failed.current.delete(s.id);
+        if (s.sync.state === 'synced' && s.sync.eventId) knownEventIds.current.set(s.id, s.sync.eventId);
+        const exists = await updateSessionSync(teamId, s.id, s.sync);
+        if (!exists && s.sync.state === 'synced' && s.sync.eventId && calendarId) {
+          // Deleted in Cruxline while its event was being created: don't leave the event behind.
+          try {
+            await calendarApi.deleteEvent(await getAccessToken({ interactive: false }), calendarId, s.sync.eventId);
+          } catch (e) {
+            console.error('calendar sync: orphan event cleanup failed', s.id, e);
+          }
+        }
+      },
+      remove: async (s) => {
+        knownEventIds.current.delete(s.id);
+        failed.current.delete(s.id);
+        await removePlannedSession(teamId, s.id);
+      },
+    };
+    // One op at a time so a switch of athlete aborts the rest of this run without marking
+    // errors; the next run (for whichever athlete is selected) picks them up.
+    for (const op of ops) {
+      if (switched() || tokenFailed) break;
+      await runSync(deps, [op]);
+    }
   }, []);
 
   const kick = useCallback(async () => {

@@ -213,3 +213,20 @@ describe('retryableOps', () => {
     expect(op.session.sync.eventId).toBe('ev7');
   });
 });
+
+describe('runCalendarId', () => {
+  it("a run started for A uses A's id even after the latest snapshot switches to B", async () => {
+    const { runCalendarId } = await import('./syncEngine');
+    const planA = { athleteId: 'a1', googleCalendarId: 'calA' };
+    const cache = new Map([['b1', 'calB']]);
+    // The hook passes the run-start snapshot, never latest.current.
+    expect(runCalendarId('a1', planA, cache)).toBe('calA');
+  });
+
+  it("never returns another athlete's calendar", async () => {
+    const { runCalendarId } = await import('./syncEngine');
+    expect(runCalendarId('a1', { athleteId: 'b1', googleCalendarId: 'calB' }, new Map([['b1', 'calB']]))).toBe('');
+    expect(runCalendarId('a1', null, new Map([['a1', 'calA2']]))).toBe('calA2');
+    expect(runCalendarId('a1', null, new Map())).toBe('');
+  });
+});
