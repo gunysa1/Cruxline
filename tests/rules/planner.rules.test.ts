@@ -541,11 +541,18 @@ describe('plannerService', () => {
       expect(after?.sync).toMatchObject({ state: 'pending', eventId: 'ev1' });
     });
 
-    it('deletePlannedSession: draft removes doc; synced leaves tombstone', async () => {
+    it('deletePlannedSession: no eventId removes doc (any status); eventId leaves tombstone', async () => {
       const draftId = await svc.savePlannedSession(TEAM, COACH, { athleteId: A1, athleteUid: ATH1, date: '2026-11-17' });
       const dSnap = (await getDoc(doc(coach(), p('plannedSessions', draftId)))).data() as PlannedSession;
       await svc.deletePlannedSession(TEAM, dSnap);
       expect((await getDoc(doc(coach(), p('plannedSessions', draftId)))).exists()).toBe(false);
+
+      // Confirmed but never synced (pending, no event yet): hard delete.
+      const confId = await svc.savePlannedSession(TEAM, COACH, { athleteId: A1, athleteUid: ATH1, date: '2026-11-17', status: 'confirmed' });
+      const cSnap = (await getDoc(doc(coach(), p('plannedSessions', confId)))).data() as PlannedSession;
+      expect(cSnap.sync.state).toBe('pending');
+      await svc.deletePlannedSession(TEAM, cSnap);
+      expect((await getDoc(doc(coach(), p('plannedSessions', confId)))).exists()).toBe(false);
 
       await seedDocs(env, {
         [p('plannedSessions', 'ps9')]: {
@@ -559,6 +566,18 @@ describe('plannerService', () => {
       const after = await getData(p('plannedSessions', 'ps9'));
       expect(after?.status).toBe('deleted');
       expect(after?.sync).toMatchObject({ state: 'pending', eventId: 'ev9' });
+
+      // A draft that still carries an eventId is tombstoned too (status does not matter).
+      await seedDocs(env, {
+        [p('plannedSessions', 'ps8')]: {
+          ...sessionData('ps8', 'draft'),
+          sync: { state: 'synced', eventId: 'ev8', error: '', syncedHash: 'h' },
+          ...seeded(),
+        },
+      });
+      const d8 = (await getDoc(doc(coach(), p('plannedSessions', 'ps8')))).data() as PlannedSession;
+      await svc.deletePlannedSession(TEAM, d8);
+      expect((await getData(p('plannedSessions', 'ps8')))?.status).toBe('deleted');
     });
 
     it('replaceDrafts swaps only the target week drafts; confirmDrafts confirms', async () => {

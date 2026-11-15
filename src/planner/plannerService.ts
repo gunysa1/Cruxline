@@ -262,8 +262,8 @@ export async function deletePlannedSession(teamId: string, s: PlannedSession): P
   try {
     const db = await getPlannerDb();
     const r = ref(db, teamId, 'plannedSessions', s.id);
-    const neverSynced = s.status === 'draft' || !s.sync?.eventId;
-    if (neverSynced) {
+    // Only a calendar event needs cleanup; without one the doc can simply go.
+    if (!s.sync?.eventId) {
       await deleteDoc(r);
     } else {
       await updateDoc(r, { status: 'deleted', 'sync.state': 'pending', updatedAt: serverTimestamp() });

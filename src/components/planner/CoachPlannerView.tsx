@@ -10,9 +10,8 @@ import type { PlannerBlock } from '../../planner/types';
 import { usePlannerData } from '../../planner/usePlannerData';
 import { todayIso } from '../../utils/climbing';
 import { BlockTable } from './BlockTable';
-
-const btn =
-  'inline-flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50';
+import { WeekGrid } from './WeekGrid';
+import { btn } from './plannerUi';
 
 interface Draft {
   key: string; // `${athleteId}|${blockId or 'new'}`
@@ -177,8 +176,9 @@ export function CoachPlannerView() {
       {/* SLOT (Task 9): <RequestBanner /> -- athlete change requests for this week */}
       <div data-slot="request-banner" hidden>{t('plannerSlotRequests')}</div>
 
-      {/* SLOT (Task 7): <WeekGrid /> -- the weekly session grid */}
-      <div data-slot="week-grid" hidden>{t('plannerSlotWeek')}</div>
+      {athlete && teamId && (
+        <WeekGrid teamId={teamId} coachId={coachId} athlete={athlete} sunday={sunday} data={data} />
+      )}
 
       {copyOpen && athlete && (
         <CopyDialog
