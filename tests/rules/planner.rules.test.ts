@@ -1,0 +1,486 @@
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { A1, A2, ATH1, ATH2, COACH, TEAM, createEnv, dbAs, seedDocs, seedTeam } from './setup';
+
+let env: RulesTestEnvironment;
+
+beforeAll(async () => {
+  env = await createEnv();
+});
+
+afterAll(async () => {
+  await env?.cleanup();
+});
+
+beforeEach(async () => {
+  await env.clearFirestore();
+  await seedTeam(env);
+});
+
+const coach = () => dbAs(env, COACH);
+const ath1 = () => dbAs(env, ATH1);
+const ath2 = () => dbAs(env, ATH2);
+const p = (sub: string, id: string) => `teams/${TEAM}/${sub}/${id}`;
+const stamps = () => ({ createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+const seeded = () => {
+  const t = Timestamp.fromDate(new Date('2026-11-01T00:00:00Z'));
+  return { createdAt: t, updatedAt: t };
+};
+
+// ---------------------------------------------------------------------------
+// Document factories (valid by default)
+// ---------------------------------------------------------------------------
+const blockData = (id = 'blk1') => ({
+  id,
+  teamId: TEAM,
+  coachId: COACH,
+  athleteId: A1,
+  athleteUid: ATH1,
+  assignedUids: [ATH1],
+  title: 'Autumn block',
+  startDate: '2026-11-15',
+  weekCount: 4,
+  weekLabels: ['W1', 'W2', 'W3', 'W4'],
+  rows: [
+    {
+      id: 'r1',
+      category: 'fingers',
+      exercise: 'Max hangs',
+      group: 'fingers',
+      sessionType: 'Strength',
+      targets: ['3 sets', '3 sets', '4 sets', '-'],
+      timesPerWeek: [2, 2, 2, 1],
+    },
+  ],
+});
+
+const sessionData = (id = 'ps1', status = 'confirmed', athleteUid = ATH1, athleteId = A1) => ({
+  id,
+  teamId: TEAM,
+  coachId: COACH,
+  athleteId,
+  athleteUid,
+  date: '2026-11-17',
+  startTime: '17:00',
+  endTime: '19:00',
+  place: 'Gym',
+  title: 'Fingers + pull',
+  sessionType: 'Strength',
+  rowIds: ['r1'],
+  prescription: 'Max hangs 3x10s',
+  gradeRange: '',
+  status,
+  sync: { state: 'none', eventId: '', error: '', syncedHash: '' },
+});
+
+const day = (date: string) => ({ date, isRest: false, context: [] as unknown[] });
+const weekData = (id = `${A1}_2026-11-15`) => ({
+  id,
+  teamId: TEAM,
+  coachId: COACH,
+  athleteId: A1,
+  athleteUid: ATH1,
+  assignedUids: [ATH1],
+  startDate: '2026-11-15',
+  days: ['15', '16', '17', '18', '19', '20', '21'].map((d) => day(`2026-11-${d}`)),
+  weeklyGoals: '',
+  weeklyCoachNotes: '',
+  weeklyStrengthSummary: '',
+});
+
+const planningData = (id = A1) => ({
+  id,
+  teamId: TEAM,
+  coachId: COACH,
+  athleteId: A1,
+  slots: [{ dayIndex: 1, startTime: '17:00', endTime: '19:00', place: 'Gym', label: 'Team practice' }],
+  rules: [{ type: 'maxConsecutive', days: 3 }],
+  maxGroupsPerSession: 2,
+  googleCalendarId: '',
+});
+
+const athleteDayData = (date = '2026-11-17', athleteUid = ATH1) => ({
+  id: `${A1}_${date}`,
+  teamId: TEAM,
+  coachId: COACH,
+  athleteId: A1,
+  athleteUid,
+  date,
+  goal: 'Stay relaxed',
+  summary: '',
+  readiness: 4,
+  hasPainFlag: false,
+  painNote: '',
+});
+
+const requestData = (id = 'req1', status = 'pending') => ({
+  id,
+  teamId: TEAM,
+  coachId: COACH,
+  athleteId: A1,
+  athleteUid: ATH1,
+  sessionIds: ['ps1'],
+  date: '2026-11-17',
+  message: 'Can we move this to Wednesday?',
+  proposedDate: '2026-11-18',
+  proposedStartTime: '',
+  proposedEndTime: '',
+  status,
+  coachReply: '',
+});
+
+const optInData = (state = 'pending') => ({
+  id: A1,
+  teamId: TEAM,
+  coachId: COACH,
+  athleteId: A1,
+  athleteUid: ATH1,
+  enabled: true,
+  email: 'ath1@example.com',
+  state,
+  aclRuleId: '',
+  error: '',
+});
+
+const trainingLog = (id = 'log1') => ({
+  id,
+  teamId: TEAM,
+  coachId: COACH,
+  athleteId: A1,
+  athleteUid: ATH1,
+  authorUid: ATH1,
+  date: '2026-11-17',
+  sessionType: 'Strength',
+  durationMinutes: 120,
+  rpe: 7,
+  load: 840,
+  maxGradeIndex: 0,
+  problemsAttempted: 0,
+  problemsSent: 0,
+  readinessScore: 4,
+  exercisesOrRoutes: [],
+  coachComments: '',
+  athleteFeedback: '',
+  plannedSessionId: 'ps1',
+});
+
+// ---------------------------------------------------------------------------
+// Coach-written collections
+// ---------------------------------------------------------------------------
+describe('coach-written planner collections', () => {
+  const cases: Array<[string, string, () => Record<string, unknown>]> = [
+    ['plannerBlocks', 'blk1', () => blockData('blk1')],
+    ['plannedSessions', 'ps1', () => sessionData('ps1')],
+    ['plannerWeeks', `${A1}_2026-11-15`, () => weekData()],
+    ['athletePlanning', A1, () => planningData()],
+  ];
+
+  for (const [sub, id, make] of cases) {
+    it(`coach creates ${sub}`, async () => {
+      await assertSucceeds(setDoc(doc(coach(), p(sub, id)), { ...make(), ...stamps() }));
+    });
+
+    it(`athlete ath1 cannot create ${sub}`, async () => {
+      await assertFails(setDoc(doc(ath1(), p(sub, id)), { ...make(), coachId: ATH1, ...stamps() }));
+      await assertFails(setDoc(doc(ath1(), p(sub, id)), { ...make(), ...stamps() }));
+    });
+
+    it(`unverified coach cannot create ${sub}`, async () => {
+      await assertFails(setDoc(doc(dbAs(env, COACH, false), p(sub, id)), { ...make(), ...stamps() }));
+    });
+
+    it(`coach create of ${sub} requires id == doc id and server timestamps`, async () => {
+      await assertFails(setDoc(doc(coach(), p(sub, id)), { ...make(), id: 'other', ...stamps() }));
+      await assertFails(setDoc(doc(coach(), p(sub, id)), { ...make(), ...seeded() }));
+    });
+
+    it(`coach updates and deletes ${sub}; athlete cannot`, async () => {
+      await seedDocs(env, { [p(sub, id)]: { ...make(), ...seeded() } });
+      await assertFails(updateDoc(doc(ath1(), p(sub, id)), { updatedAt: serverTimestamp() }));
+      await assertFails(deleteDoc(doc(ath1(), p(sub, id))));
+      await assertSucceeds(updateDoc(doc(coach(), p(sub, id)), { updatedAt: serverTimestamp() }));
+      await assertFails(updateDoc(doc(coach(), p(sub, id)), { coachId: 'coach2', updatedAt: serverTimestamp() }));
+      await assertSucceeds(deleteDoc(doc(coach(), p(sub, id))));
+    });
+  }
+
+  it('plannerWeeks id must be athleteId_startDate', async () => {
+    await assertFails(setDoc(doc(coach(), p('plannerWeeks', 'w1')), { ...weekData('w1'), ...stamps() }));
+  });
+
+  it('plannerBlocks / plannerWeeks: assigned athlete reads, others cannot', async () => {
+    await seedDocs(env, {
+      [p('plannerBlocks', 'blk1')]: { ...blockData('blk1'), ...seeded() },
+      [p('plannerWeeks', `${A1}_2026-11-15`)]: { ...weekData(), ...seeded() },
+    });
+    await assertSucceeds(getDoc(doc(ath1(), p('plannerBlocks', 'blk1'))));
+    await assertSucceeds(getDoc(doc(ath1(), p('plannerWeeks', `${A1}_2026-11-15`))));
+    await assertFails(getDoc(doc(ath2(), p('plannerBlocks', 'blk1'))));
+    await assertFails(getDoc(doc(ath2(), p('plannerWeeks', `${A1}_2026-11-15`))));
+    await assertSucceeds(getDocs(query(collection(ath1(), `teams/${TEAM}/plannerBlocks`), where('assignedUids', 'array-contains', ATH1))));
+    await assertFails(getDocs(collection(ath1(), `teams/${TEAM}/plannerBlocks`)));
+    await assertSucceeds(getDocs(collection(coach(), `teams/${TEAM}/plannerBlocks`)));
+  });
+
+  it('athletePlanning is coach-only', async () => {
+    await seedDocs(env, { [p('athletePlanning', A1)]: { ...planningData(), ...seeded() } });
+    await assertFails(getDoc(doc(ath1(), p('athletePlanning', A1))));
+    await assertFails(getDocs(collection(ath1(), `teams/${TEAM}/athletePlanning`)));
+    await assertSucceeds(getDoc(doc(coach(), p('athletePlanning', A1))));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Planned sessions: athletes only see their own confirmed sessions
+// ---------------------------------------------------------------------------
+describe('plannedSessions reads', () => {
+  beforeEach(async () => {
+    await seedDocs(env, {
+      [p('plannedSessions', 'ps1')]: { ...sessionData('ps1', 'confirmed'), ...seeded() },
+      [p('plannedSessions', 'ps2')]: { ...sessionData('ps2', 'draft'), ...seeded() },
+      [p('plannedSessions', 'ps3')]: { ...sessionData('ps3', 'confirmed', ATH2, A2), ...seeded() },
+    });
+  });
+
+  it('ath1 gets a confirmed session', async () => {
+    await assertSucceeds(getDoc(doc(ath1(), p('plannedSessions', 'ps1'))));
+  });
+
+  it('ath1 cannot get a draft session', async () => {
+    await assertFails(getDoc(doc(ath1(), p('plannedSessions', 'ps2'))));
+  });
+
+  it("ath1 cannot get another athlete's confirmed session", async () => {
+    await assertFails(getDoc(doc(ath1(), p('plannedSessions', 'ps3'))));
+  });
+
+  it('ath1 lists with athleteUid + status filters', async () => {
+    const q = query(
+      collection(ath1(), `teams/${TEAM}/plannedSessions`),
+      where('athleteUid', '==', ATH1),
+      where('status', '==', 'confirmed'),
+    );
+    await assertSucceeds(getDocs(q));
+  });
+
+  it('ath1 list without the status filter fails', async () => {
+    const q = query(collection(ath1(), `teams/${TEAM}/plannedSessions`), where('athleteUid', '==', ATH1));
+    await assertFails(getDocs(q));
+  });
+
+  it('coach lists all sessions', async () => {
+    await assertSucceeds(getDocs(collection(coach(), `teams/${TEAM}/plannedSessions`)));
+  });
+
+  it('athlete cannot confirm or edit a session', async () => {
+    await assertFails(updateDoc(doc(ath1(), p('plannedSessions', 'ps2')), { status: 'confirmed', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(ath1(), p('plannedSessions', 'ps1')), { prescription: 'rest', updatedAt: serverTimestamp() }));
+  });
+
+  it('rejects invalid session status / sync shape', async () => {
+    await assertFails(setDoc(doc(coach(), p('plannedSessions', 'ps9')), { ...sessionData('ps9', 'bogus'), ...stamps() }));
+    await assertFails(
+      setDoc(doc(coach(), p('plannedSessions', 'ps9')), {
+        ...sessionData('ps9'),
+        sync: { state: 'none', eventId: '', error: '', syncedHash: '', extra: 1 },
+        ...stamps(),
+      }),
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Athlete days
+// ---------------------------------------------------------------------------
+describe('athleteDays', () => {
+  const id = `${A1}_2026-11-17`;
+
+  it('ath1 writes athleteDays/a1_2026-11-17', async () => {
+    await assertSucceeds(setDoc(doc(ath1(), p('athleteDays', id)), { ...athleteDayData(), ...stamps() }));
+  });
+
+  it('another athlete ath2 cannot write it', async () => {
+    await assertFails(setDoc(doc(ath2(), p('athleteDays', id)), { ...athleteDayData('2026-11-17', ATH2), ...stamps() }));
+    await assertFails(setDoc(doc(ath2(), p('athleteDays', id)), { ...athleteDayData(), ...stamps() }));
+  });
+
+  it('doc id must match athleteId_date', async () => {
+    await assertFails(
+      setDoc(doc(ath1(), p('athleteDays', `${A1}_2026-11-18`)), { ...athleteDayData('2026-11-17'), id: `${A1}_2026-11-18`, ...stamps() }),
+    );
+  });
+
+  it('field limits', async () => {
+    const write = (patch: Record<string, unknown>) =>
+      setDoc(doc(ath1(), p('athleteDays', id)), { ...athleteDayData(), ...patch, ...stamps() });
+    await assertFails(write({ readiness: 6 }));
+    await assertFails(write({ readiness: 0 }));
+    await assertFails(write({ goal: 'x'.repeat(1001) }));
+    await assertFails(write({ summary: 'x'.repeat(1001) }));
+    await assertFails(write({ painNote: 'x'.repeat(501) }));
+    await assertSucceeds(write({ readiness: null, goal: 'x'.repeat(1000), painNote: 'x'.repeat(500) }));
+  });
+
+  it('coach cannot write; coach can read', async () => {
+    await assertFails(setDoc(doc(coach(), p('athleteDays', id)), { ...athleteDayData(), ...stamps() }));
+    await seedDocs(env, { [p('athleteDays', id)]: { ...athleteDayData(), ...seeded() } });
+    await assertFails(updateDoc(doc(coach(), p('athleteDays', id)), { summary: 'x', updatedAt: serverTimestamp() }));
+    await assertSucceeds(getDoc(doc(coach(), p('athleteDays', id))));
+    await assertSucceeds(getDocs(collection(coach(), `teams/${TEAM}/athleteDays`)));
+  });
+
+  it('ath1 updates own fields only; ath2 cannot read', async () => {
+    await seedDocs(env, { [p('athleteDays', id)]: { ...athleteDayData(), ...seeded() } });
+    await assertSucceeds(updateDoc(doc(ath1(), p('athleteDays', id)), { summary: 'Good', hasPainFlag: true, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(ath1(), p('athleteDays', id)), { date: '2026-11-18', updatedAt: serverTimestamp() }));
+    await assertFails(deleteDoc(doc(ath1(), p('athleteDays', id))));
+    await assertSucceeds(getDocs(query(collection(ath1(), `teams/${TEAM}/athleteDays`), where('athleteUid', '==', ATH1))));
+    await assertFails(getDocs(collection(ath1(), `teams/${TEAM}/athleteDays`)));
+    await assertFails(getDoc(doc(ath2(), p('athleteDays', id))));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Change requests
+// ---------------------------------------------------------------------------
+describe('changeRequests', () => {
+  const path = p('changeRequests', 'req1');
+
+  it('ath1 creates a pending request', async () => {
+    await assertSucceeds(setDoc(doc(ath1(), path), { ...requestData(), ...stamps() }));
+  });
+
+  it("ath1 cannot create with status 'approved' or a coach reply", async () => {
+    await assertFails(setDoc(doc(ath1(), path), { ...requestData('req1', 'approved'), ...stamps() }));
+    await assertFails(setDoc(doc(ath1(), path), { ...requestData(), coachReply: 'ok', ...stamps() }));
+  });
+
+  it('ath2 cannot create a request for athlete a1; coach cannot create', async () => {
+    await assertFails(setDoc(doc(ath2(), path), { ...requestData(), athleteUid: ATH2, ...stamps() }));
+    await assertFails(setDoc(doc(coach(), path), { ...requestData(), ...stamps() }));
+  });
+
+  describe('with a pending request', () => {
+    beforeEach(async () => {
+      await seedDocs(env, { [path]: { ...requestData(), ...seeded() } });
+    });
+
+    it('ath1 withdraws', async () => {
+      await assertSucceeds(updateDoc(doc(ath1(), path), { status: 'withdrawn', updatedAt: serverTimestamp() }));
+    });
+
+    it("ath1 cannot set 'approved' or edit other fields", async () => {
+      await assertFails(updateDoc(doc(ath1(), path), { status: 'approved', updatedAt: serverTimestamp() }));
+      await assertFails(updateDoc(doc(ath1(), path), { status: 'withdrawn', message: 'changed', updatedAt: serverTimestamp() }));
+    });
+
+    it('coach approves with reply', async () => {
+      await assertSucceeds(updateDoc(doc(coach(), path), { status: 'approved', coachReply: 'Done', updatedAt: serverTimestamp() }));
+    });
+
+    it('coach cannot edit message or withdraw', async () => {
+      await assertFails(updateDoc(doc(coach(), path), { message: 'changed', updatedAt: serverTimestamp() }));
+      await assertFails(updateDoc(doc(coach(), path), { status: 'approved', message: 'changed', updatedAt: serverTimestamp() }));
+      await assertFails(updateDoc(doc(coach(), path), { status: 'withdrawn', updatedAt: serverTimestamp() }));
+    });
+
+    it('nobody but admin deletes', async () => {
+      await assertFails(deleteDoc(doc(ath1(), path)));
+      await assertFails(deleteDoc(doc(coach(), path)));
+    });
+
+    it('reads: owner and coach yes, ath2 no', async () => {
+      await assertSucceeds(getDoc(doc(ath1(), path)));
+      await assertSucceeds(getDoc(doc(coach(), path)));
+      await assertFails(getDoc(doc(ath2(), path)));
+      await assertSucceeds(getDocs(query(collection(ath1(), `teams/${TEAM}/changeRequests`), where('athleteUid', '==', ATH1))));
+      await assertFails(getDocs(collection(ath1(), `teams/${TEAM}/changeRequests`)));
+    });
+  });
+
+  it('a decided request cannot be re-decided or withdrawn', async () => {
+    await seedDocs(env, { [path]: { ...requestData('req1', 'rejected'), ...seeded() } });
+    await assertFails(updateDoc(doc(coach(), path), { status: 'approved', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(ath1(), path), { status: 'withdrawn', updatedAt: serverTimestamp() }));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Calendar opt-ins
+// ---------------------------------------------------------------------------
+describe('calendarOptIns', () => {
+  const path = p('calendarOptIns', A1);
+
+  it('ath1 creates a pending opt-in; not with a coach-owned state', async () => {
+    await assertFails(setDoc(doc(ath1(), path), { ...optInData('shared'), ...stamps() }));
+    await assertFails(setDoc(doc(ath1(), path), { ...optInData(), email: 'not-an-email', ...stamps() }));
+    await assertFails(setDoc(doc(ath2(), path), { ...optInData(), athleteUid: ATH2, ...stamps() }));
+    await assertSucceeds(setDoc(doc(ath1(), path), { ...optInData(), ...stamps() }));
+  });
+
+  describe('with an existing opt-in', () => {
+    beforeEach(async () => {
+      await seedDocs(env, { [path]: { ...optInData(), ...seeded() } });
+    });
+
+    it('ath1 updates opt-in email', async () => {
+      await assertSucceeds(updateDoc(doc(ath1(), path), { email: 'new@example.com', updatedAt: serverTimestamp() }));
+    });
+
+    it('ath1 cannot use an invalid or over-long email', async () => {
+      await assertFails(updateDoc(doc(ath1(), path), { email: 'a b@example.com', updatedAt: serverTimestamp() }));
+      await assertFails(updateDoc(doc(ath1(), path), { email: `${'x'.repeat(250)}@e.co`, updatedAt: serverTimestamp() }));
+    });
+
+    it("ath1 cannot set state 'shared'", async () => {
+      await assertFails(updateDoc(doc(ath1(), path), { state: 'shared', updatedAt: serverTimestamp() }));
+    });
+
+    it('coach sets state / aclRuleId', async () => {
+      await assertSucceeds(updateDoc(doc(coach(), path), { state: 'shared', aclRuleId: 'user:ath1@example.com', updatedAt: serverTimestamp() }));
+    });
+
+    it('coach cannot change email', async () => {
+      await assertFails(updateDoc(doc(coach(), path), { email: 'evil@example.com', updatedAt: serverTimestamp() }));
+    });
+
+    it('reads: owner and coach yes, ath2 no', async () => {
+      await assertSucceeds(getDoc(doc(ath1(), path)));
+      await assertSucceeds(getDoc(doc(coach(), path)));
+      await assertFails(getDoc(doc(ath2(), path)));
+      await assertFails(getDocs(collection(ath1(), `teams/${TEAM}/calendarOptIns`)));
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Training session logs linked to planned sessions
+// ---------------------------------------------------------------------------
+describe('sessions.plannedSessionId', () => {
+  it('ath1 logs a session with plannedSessionId', async () => {
+    await assertSucceeds(setDoc(doc(ath1(), p('sessions', 'log1')), { ...trainingLog(), ...stamps() }));
+  });
+
+  it('plannedSessionId stays optional', async () => {
+    const { plannedSessionId: _omit, ...rest } = trainingLog('log2');
+    await assertSucceeds(setDoc(doc(ath1(), p('sessions', 'log2')), { ...rest, ...stamps() }));
+  });
+
+  it('plannedSessionId must be a string <= 128', async () => {
+    await assertFails(setDoc(doc(ath1(), p('sessions', 'log3')), { ...trainingLog('log3'), plannedSessionId: 'x'.repeat(129), ...stamps() }));
+    await assertFails(setDoc(doc(ath1(), p('sessions', 'log3')), { ...trainingLog('log3'), plannedSessionId: 5, ...stamps() }));
+  });
+});
