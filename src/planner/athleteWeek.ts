@@ -108,11 +108,19 @@ export function dayRequests(requests: ChangeRequest[], date: string): ChangeRequ
 
 export type OptInStatus = 'off' | 'pending' | 'shared' | 'error';
 
-/** What the athlete sees about calendar sharing. */
-export function optInStatus(o: Pick<CalendarOptIn, 'enabled' | 'state'> | null): OptInStatus {
+/**
+ * What the athlete sees about calendar sharing. The athlete can't reset the coach-owned
+ * `state`, so "Shared" also requires the shared email to match the current one.
+ */
+export function optInStatus(
+  o: Pick<CalendarOptIn, 'enabled' | 'state' | 'email' | 'aclRuleId' | 'sharedEmail'> | null,
+): OptInStatus {
   if (!o) return 'off';
-  if (o.state === 'error') return o.enabled ? 'error' : 'off';
-  if (o.enabled) return o.state === 'shared' ? 'shared' : 'pending';
-  // Turned off but still shared: waiting for the coach to remove access.
-  return o.state === 'shared' ? 'pending' : 'off';
+  if (o.enabled) {
+    if (o.state === 'error') return 'error';
+    return o.state === 'shared' && (o.sharedEmail ?? '') === o.email ? 'shared' : 'pending';
+  }
+  // Turned off but still shared in Google: waiting for the coach to remove access.
+  if (!o.aclRuleId) return 'off';
+  return o.state === 'error' ? 'error' : 'pending';
 }

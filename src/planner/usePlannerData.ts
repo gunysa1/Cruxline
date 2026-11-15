@@ -173,3 +173,18 @@ export function usePlannerData(athleteId: string | null, sunday: string): Planne
     };
   }, [blocks, weeks, sessions, days, requests, optIns, planningKey, planningState, sunday]);
 }
+
+/**
+ * Every calendar opt-in of the coach's team athletes (coach only; rules allow the team coach
+ * to list). Drives athlete calendar sharing for all athletes, not only the selected one.
+ */
+export function useCoachOptIns(): { optIns: CalendarOptIn[]; loading: boolean } {
+  const { user, userAccount } = useAuth();
+  const uid = user?.uid ?? '';
+  const teamId = userAccount?.teamId ?? '';
+  const key = uid && teamId && userAccount?.role === 'coach' ? `${teamId}|c|${uid}|optins` : null;
+  const live = useLive<CalendarOptIn>(key, (db) =>
+    query(collection(db, 'teams', teamId, 'calendarOptIns'), where('coachId', '==', uid)),
+  );
+  return { optIns: live.data, loading: live.loading };
+}

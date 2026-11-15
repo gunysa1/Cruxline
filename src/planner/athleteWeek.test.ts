@@ -115,14 +115,32 @@ describe('dayRequests', () => {
 });
 
 describe('optInStatus', () => {
-  const o = (over: Partial<CalendarOptIn>) => ({ enabled: true, state: 'pending', error: '', ...over }) as CalendarOptIn;
+  const o = (over: Partial<CalendarOptIn>) =>
+    ({ enabled: true, email: 'a@example.com', state: 'pending', aclRuleId: '', sharedEmail: '', error: '', ...over }) as CalendarOptIn;
+  const shared = { state: 'shared' as const, aclRuleId: 'user:a@example.com', sharedEmail: 'a@example.com' };
   it('maps opt-in state to what the athlete sees', () => {
     expect(optInStatus(null)).toBe('off');
     expect(optInStatus(o({ enabled: false, state: 'removed' }))).toBe('off');
-    expect(optInStatus(o({ enabled: false, state: 'shared' }))).toBe('pending');
     expect(optInStatus(o({}))).toBe('pending');
-    expect(optInStatus(o({ state: 'shared' }))).toBe('shared');
+    expect(optInStatus(o(shared))).toBe('shared');
     expect(optInStatus(o({ state: 'error', error: 'x' }))).toBe('error');
     expect(optInStatus(o({ state: 'removed' }))).toBe('pending');
+  });
+
+  it('turned off but the share still exists in Google: waiting for coach', () => {
+    expect(optInStatus(o({ ...shared, enabled: false }))).toBe('pending');
+    // Re-enabled after an earlier removal attempt left a stale state: rule id decides.
+    expect(optInStatus(o({ enabled: false, state: 'removed', aclRuleId: '' }))).toBe('off');
+    expect(optInStatus(o({ enabled: false, state: 'error', aclRuleId: 'r1', error: 'x' }))).toBe('error');
+    expect(optInStatus(o({ enabled: false, state: 'error', aclRuleId: '', error: 'x' }))).toBe('off');
+  });
+
+  it('email changed after sharing: waiting for coach, not "Shared"', () => {
+    expect(optInStatus(o({ ...shared, email: 'new@example.com' }))).toBe('pending');
+  });
+
+  it("shared state with no sharedEmail (re-enabled; athlete can't reset state): waiting", () => {
+    expect(optInStatus(o({ state: 'shared', aclRuleId: '', sharedEmail: '' }))).toBe('pending');
+    expect(optInStatus(o({ state: 'shared', sharedEmail: undefined as unknown as string }))).toBe('pending');
   });
 });

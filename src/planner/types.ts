@@ -141,5 +141,7 @@ export interface CalendarOptIn extends PlannerDoc {
   email: string;
   state: 'pending' | 'shared' | 'removed' | 'error';
   aclRuleId: string;
+  /** Coach-owned: the email the ACL rule `aclRuleId` actually shares with ('' = none). */
+  sharedEmail: string;
   error: string;
 }

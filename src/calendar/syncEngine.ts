@@ -4,7 +4,7 @@
 import type * as calendarApi from './calendarApi';
 import { invalidateToken } from './googleAuth';
 import { syncHash } from '../planner/plannerService';
-import type { PlannedSession } from '../planner/types';
+import type { CalendarOptIn, PlannedSession } from '../planner/types';
 
 export { syncHash };
 
@@ -129,4 +129,95 @@ export function runCalendarId(
   if (cached) return cached;
   if (runStartPlanning && runStartPlanning.athleteId === athleteId) return runStartPlanning.googleCalendarId || '';
   return '';
+}
+
+// ---------------------------------------------------------------------------
+// Athlete calendar sharing (read-only ACL on the athlete's "Cruxline · <name>" calendar)
+// ---------------------------------------------------------------------------
+
+/** Prefix of the error stored when Google refuses the ACL change (403); the UI localizes it. */
+export const SHARE_FORBIDDEN_ERROR = 'calendar-share-forbidden';
+
+/** Does Google's state differ from what the athlete asked for? */
+export function optInNeedsAction(o: CalendarOptIn): boolean {
+  if (o.enabled) return o.state !== 'shared' || (o.sharedEmail ?? '') !== o.email;
+  return !!o.aclRuleId;
+}
+
+/** Identity of a sharing attempt: the same inputs are expected to give the same outcome. */
+export function optInAttemptKey(o: CalendarOptIn): string {
+  return `${o.enabled ? 1 : 0}|${o.email}|${o.aclRuleId}|${o.sharedEmail ?? ''}`;
+}
+
+/**
+ * Opt-ins the coach's browser should process now: the coach's current athletes only, needing
+ * action, and not already attempted with identical inputs this planner session.
+ */
+export function optInsToSync(
+  optIns: CalendarOptIn[],
+  athleteIds: ReadonlySet<string>,
+  attempted: ReadonlyMap<string, string>,
+): CalendarOptIn[] {
+  return optIns.filter(
+    (o) => athleteIds.has(o.athleteId) && optInNeedsAction(o) && attempted.get(o.athleteId) !== optInAttemptKey(o),
+  );
+}
+
+export interface OptInDeps {
+  getToken: () => Promise<string>;
+  api: typeof calendarApi;
+  /** The calendar of THIS opt-in's athlete (created if missing). */
+  ensureCalendar: () => Promise<string>;
+  saveOptIn: (o: CalendarOptIn) => Promise<void>;
+}
+
+function shareErrorOf(e: unknown, api: typeof calendarApi): string {
+  if (e instanceof api.CalendarError && e.status === 403) {
+    return `${SHARE_FORBIDDEN_ERROR}: Google refused to share the calendar (403 ${e.message}). Reconnect Google Calendar with full calendar permission.`.slice(0, MAX_ERROR);
+  }
+  return messageOf(e);
+}
+
+/**
+ * Brings one athlete's Google share in line with their opt-in. Never throws. A missing token
+ * writes nothing (the caller shows Reconnect); a Google failure is recorded as state 'error'
+ * with aclRuleId/sharedEmail describing what actually still exists in Google.
+ */
+export async function syncOptIn(deps: OptInDeps, o: CalendarOptIn): Promise<void> {
+  if (!optInNeedsAction(o)) return;
+  let token: string;
+  try {
+    token = await deps.getToken();
+  } catch {
+    return;
+  }
+
+  let aclRuleId = o.aclRuleId;
+  let sharedEmail = o.sharedEmail ?? '';
+  let next: CalendarOptIn;
+  try {
+    const calendarId = await deps.ensureCalendar();
+    if (o.enabled) {
+      if (aclRuleId && sharedEmail !== o.email) {
+        await deps.api.unshareCalendar(token, calendarId, aclRuleId); // 404 = already gone
+        aclRuleId = '';
+        sharedEmail = '';
+      }
+      const ruleId = await deps.api.shareCalendar(token, calendarId, o.email);
+      next = { ...o, state: 'shared', aclRuleId: ruleId, sharedEmail: o.email, error: '' };
+    } else {
+      await deps.api.unshareCalendar(token, calendarId, aclRuleId);
+      next = { ...o, state: 'removed', aclRuleId: '', sharedEmail: '', error: '' };
+    }
+  } catch (e) {
+    if (e instanceof deps.api.CalendarError && e.status === 401) invalidateToken();
+    next = { ...o, state: 'error', aclRuleId, sharedEmail, error: shareErrorOf(e, deps.api) };
+  }
+
+  try {
+    await deps.saveOptIn(next);
+  } catch (saveErr) {
+    // Google may already reflect `next`; the next run re-shares (idempotent) or re-unshares (404 ok).
+    console.error('calendar sharing: could not record outcome', o.athleteId, saveErr);
+  }
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useLanguage } from '../../../context/LanguageContext';
+import { SHARE_FORBIDDEN_ERROR } from '../../../calendar/syncEngine';
 import { optInStatus } from '../../../planner/athleteWeek';
 import { saveOptIn } from '../../../planner/plannerService';
 import type { CalendarOptIn } from '../../../planner/types';
@@ -46,6 +47,7 @@ export function CalendarOptInCard({ teamId, uid, athlete, optIn, defaultEmail }:
         email: e,
         state: 'pending',
         aclRuleId: '',
+        sharedEmail: '',
         error: '',
       });
     } catch (err) {
@@ -80,7 +82,10 @@ export function CalendarOptInCard({ teamId, uid, athlete, optIn, defaultEmail }:
         <div className={`text-xs ${status === 'error' ? 'text-red-600' : status === 'shared' ? 'text-emerald-700' : 'text-amber-700'}`} role="status">
           {status === 'pending' && t('athCalPending')}
           {status === 'shared' && t('athCalShared')}
-          {status === 'error' && fillTemplate(t('athCalError'), { error: optIn?.error || '' })}
+          {status === 'error' &&
+            (optIn?.error.startsWith(SHARE_FORBIDDEN_ERROR)
+              ? t('athCalErrForbidden')
+              : fillTemplate(t('athCalError'), { error: optIn?.error || '' }))}
         </div>
       )}
       {error && <div className="text-xs text-red-600" role="alert">{error === 'email' ? t('athCalErrEmail') : t('athSaveFailed')}</div>}

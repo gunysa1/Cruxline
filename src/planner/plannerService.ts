@@ -628,11 +628,41 @@ export async function saveOptIn(teamId: string, o: CalendarOptIn): Promise<void>
         ...fields,
         state: 'pending',
         aclRuleId: '',
+        sharedEmail: '',
         error: '',
       },
       fields,
     );
   } catch (err) {
     return fail(err, 'WRITE', path);
+  }
+}
+
+/** Coach side: record the Google sharing outcome (coach-owned fields only). */
+export async function recordOptInShare(teamId: string, o: CalendarOptIn): Promise<void> {
+  const path = `teams/${teamId}/calendarOptIns/${o.athleteId}`;
+  try {
+    const db = await getPlannerDb();
+    await updateDoc(ref(db, teamId, 'calendarOptIns', o.athleteId), {
+      state: o.state,
+      aclRuleId: clampString(o.aclRuleId, 1024),
+      sharedEmail: clampString(o.sharedEmail, 254),
+      error: clampString(o.error, 500),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    return fail(err, 'UPDATE', path);
+  }
+}
+
+/** One athlete's planning profile (coach-only), fetched by id. */
+export async function getPlanning(teamId: string, athleteId: string): Promise<AthletePlanning | null> {
+  const path = `teams/${teamId}/athletePlanning/${athleteId}`;
+  try {
+    const db = await getPlannerDb();
+    const snap = await getDoc(ref(db, teamId, 'athletePlanning', athleteId));
+    return snap.exists() ? (snap.data() as AthletePlanning) : null;
+  } catch (err) {
+    return fail(err, 'GET', path);
   }
 }

@@ -5,8 +5,18 @@ vi.mock('./googleAuth', () => ({ invalidateToken: vi.fn() }));
 import { invalidateToken } from './googleAuth';
 import { CalendarError } from './calendarApi';
 import type * as calendarApi from './calendarApi';
-import { planSyncOps, runSync, syncHash, type SyncOp } from './syncEngine';
-import type { PlannedSession } from '../planner/types';
+import {
+  optInAttemptKey,
+  optInNeedsAction,
+  optInsToSync,
+  planSyncOps,
+  runSync,
+  SHARE_FORBIDDEN_ERROR,
+  syncHash,
+  syncOptIn,
+  type SyncOp,
+} from './syncEngine';
+import type { CalendarOptIn, PlannedSession } from '../planner/types';
 
 const session = (over: Partial<PlannedSession> = {}): PlannedSession => ({
   id: 'ps1',
@@ -228,5 +238,170 @@ describe('runCalendarId', () => {
     expect(runCalendarId('a1', { athleteId: 'b1', googleCalendarId: 'calB' }, new Map([['b1', 'calB']]))).toBe('');
     expect(runCalendarId('a1', null, new Map([['a1', 'calA2']]))).toBe('calA2');
     expect(runCalendarId('a1', null, new Map())).toBe('');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Athlete calendar sharing
+// ---------------------------------------------------------------------------
+const optIn = (over: Partial<CalendarOptIn> = {}): CalendarOptIn => ({
+  id: 'a1',
+  teamId: 't1',
+  coachId: 'c1',
+  athleteId: 'a1',
+  athleteUid: 'u1',
+  enabled: true,
+  email: 'ath@example.com',
+  state: 'pending',
+  aclRuleId: '',
+  sharedEmail: '',
+  error: '',
+  ...over,
+});
+
+function optDeps(api = fakeApi({ shareCalendar: vi.fn(async (_t: string, _c: string, email: string) => `user:${email}`), unshareCalendar: vi.fn(async () => undefined) } as never)) {
+  const saved: CalendarOptIn[] = [];
+  return {
+    saved,
+    api,
+    d: {
+      getToken: vi.fn(async () => 'tok'),
+      api,
+      ensureCalendar: vi.fn(async () => 'calA'),
+      saveOptIn: vi.fn(async (o: CalendarOptIn) => {
+        saved.push(o);
+      }),
+    },
+  };
+}
+
+describe('optInNeedsAction', () => {
+  it('covers the share / unshare / email-change cases', () => {
+    const shared = { state: 'shared' as const, aclRuleId: 'user:ath@example.com', sharedEmail: 'ath@example.com' };
+    expect(optInNeedsAction(optIn())).toBe(true);
+    expect(optInNeedsAction(optIn(shared))).toBe(false);
+    expect(optInNeedsAction(optIn({ ...shared, email: 'new@example.com' }))).toBe(true);
+    expect(optInNeedsAction(optIn({ state: 'shared', aclRuleId: '', sharedEmail: '' }))).toBe(true);
+    expect(optInNeedsAction(optIn({ state: 'error', error: 'x' }))).toBe(true);
+    expect(optInNeedsAction(optIn({ ...shared, enabled: false }))).toBe(true);
+    expect(optInNeedsAction(optIn({ enabled: false, state: 'removed' }))).toBe(false);
+    expect(optInNeedsAction(optIn({ enabled: false, state: 'pending' }))).toBe(false);
+  });
+});
+
+describe('optInsToSync', () => {
+  it("keeps only the coach's current athletes that need action and were not tried with the same content", () => {
+    const a = optIn({ id: 'a1', athleteId: 'a1' });
+    const b = optIn({ id: 'b1', athleteId: 'b1', email: 'b@example.com' });
+    const gone = optIn({ id: 'x1', athleteId: 'x1' });
+    const done = optIn({ id: 'c1', athleteId: 'c1', state: 'shared', aclRuleId: 'r', sharedEmail: 'ath@example.com' });
+    const ids = new Set(['a1', 'b1', 'c1']);
+    expect(optInsToSync([a, b, gone, done], ids, new Map()).map((o) => o.athleteId)).toEqual(['a1', 'b1']);
+    const tried = new Map([['a1', optInAttemptKey(a)]]);
+    expect(optInsToSync([a, b], ids, tried).map((o) => o.athleteId)).toEqual(['b1']);
+    // The athlete changed something since the failed attempt: try again.
+    expect(optInsToSync([{ ...a, email: 'z@example.com' }], ids, tried)).toHaveLength(1);
+  });
+});
+
+describe('syncOptIn', () => {
+  it('enabled + pending -> shares with the email, state shared, rule id and sharedEmail stored', async () => {
+    const { d, saved, api } = optDeps();
+    await syncOptIn(d, optIn());
+    expect(d.ensureCalendar).toHaveBeenCalled();
+    expect(api.shareCalendar).toHaveBeenCalledWith('tok', 'calA', 'ath@example.com');
+    expect(api.unshareCalendar).not.toHaveBeenCalled();
+    expect(saved).toEqual([
+      optIn({ state: 'shared', aclRuleId: 'user:ath@example.com', sharedEmail: 'ath@example.com', error: '' }),
+    ]);
+  });
+
+  it('disabled with a rule -> unshares, state removed, rule and sharedEmail cleared', async () => {
+    const { d, saved, api } = optDeps();
+    await syncOptIn(d, optIn({ enabled: false, state: 'shared', aclRuleId: 'user:ath@example.com', sharedEmail: 'ath@example.com' }));
+    expect(api.unshareCalendar).toHaveBeenCalledWith('tok', 'calA', 'user:ath@example.com');
+    expect(api.shareCalendar).not.toHaveBeenCalled();
+    expect(saved[0]).toMatchObject({ enabled: false, state: 'removed', aclRuleId: '', sharedEmail: '', error: '' });
+  });
+
+  it('email changed while shared -> unshares the old rule, then shares the new email', async () => {
+    const { d, saved, api } = optDeps();
+    await syncOptIn(d, optIn({ email: 'new@example.com', state: 'shared', aclRuleId: 'user:ath@example.com', sharedEmail: 'ath@example.com' }));
+    expect(vi.mocked(api.unshareCalendar).mock.calls).toEqual([['tok', 'calA', 'user:ath@example.com']]);
+    expect(api.shareCalendar).toHaveBeenCalledWith('tok', 'calA', 'new@example.com');
+    expect(vi.mocked(api.unshareCalendar).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(api.shareCalendar).mock.invocationCallOrder[0],
+    );
+    expect(saved[0]).toMatchObject({ state: 'shared', aclRuleId: 'user:new@example.com', sharedEmail: 'new@example.com' });
+  });
+
+  it('re-enabled after a failed removal (same email, rule still there) -> re-shares without unsharing', async () => {
+    const { d, saved, api } = optDeps();
+    await syncOptIn(d, optIn({ state: 'error', error: 'x', aclRuleId: 'user:ath@example.com', sharedEmail: 'ath@example.com' }));
+    expect(api.unshareCalendar).not.toHaveBeenCalled();
+    expect(saved[0]).toMatchObject({ state: 'shared', sharedEmail: 'ath@example.com', error: '' });
+  });
+
+  it('nothing to do -> no token, no calls, no write', async () => {
+    const { d, saved } = optDeps();
+    await syncOptIn(d, optIn({ state: 'shared', aclRuleId: 'r', sharedEmail: 'ath@example.com' }));
+    await syncOptIn(d, optIn({ enabled: false, state: 'removed' }));
+    expect(d.getToken).not.toHaveBeenCalled();
+    expect(saved).toEqual([]);
+  });
+
+  it('share failure -> state error with the message', async () => {
+    const api = fakeApi({ shareCalendar: vi.fn(async () => { throw new CalendarError(500, 'Backend Error'); }), unshareCalendar: vi.fn() } as never);
+    const { d, saved } = optDeps(api);
+    await syncOptIn(d, optIn());
+    expect(saved[0]).toMatchObject({ state: 'error', error: 'Backend Error', aclRuleId: '', sharedEmail: '' });
+  });
+
+  it('share failure after the old rule was removed -> records that no rule exists any more', async () => {
+    const api = fakeApi({ shareCalendar: vi.fn(async () => { throw new CalendarError(400, 'Invalid'); }), unshareCalendar: vi.fn(async () => undefined) } as never);
+    const { d, saved } = optDeps(api);
+    await syncOptIn(d, optIn({ email: 'new@example.com', state: 'shared', aclRuleId: 'r-old', sharedEmail: 'ath@example.com' }));
+    expect(saved[0]).toMatchObject({ state: 'error', aclRuleId: '', sharedEmail: '' });
+  });
+
+  it('unshare failure -> state error, rule id and sharedEmail kept (the share still exists)', async () => {
+    const api = fakeApi({ shareCalendar: vi.fn(), unshareCalendar: vi.fn(async () => { throw new CalendarError(500, 'boom'); }) } as never);
+    const { d, saved } = optDeps(api);
+    await syncOptIn(d, optIn({ enabled: false, state: 'shared', aclRuleId: 'r1', sharedEmail: 'ath@example.com' }));
+    expect(saved[0]).toMatchObject({ state: 'error', error: 'boom', aclRuleId: 'r1', sharedEmail: 'ath@example.com' });
+  });
+
+  it('403 -> error asks the coach to reconnect with full calendar permission', async () => {
+    const api = fakeApi({ shareCalendar: vi.fn(async () => { throw new CalendarError(403, 'Forbidden'); }), unshareCalendar: vi.fn() } as never);
+    const { d, saved } = optDeps(api);
+    await syncOptIn(d, optIn());
+    expect(saved[0].state).toBe('error');
+    expect(saved[0].error.startsWith(SHARE_FORBIDDEN_ERROR)).toBe(true);
+    expect(saved[0].error).toMatch(/reconnect/i);
+    expect(saved[0].error).toMatch(/full calendar permission/i);
+  });
+
+  it('401 -> invalidates the token and records the error', async () => {
+    const api = fakeApi({ shareCalendar: vi.fn(async () => { throw new CalendarError(401, 'Invalid Credentials'); }), unshareCalendar: vi.fn() } as never);
+    const { d, saved } = optDeps(api);
+    await syncOptIn(d, optIn());
+    expect(invalidateToken).toHaveBeenCalled();
+    expect(saved[0].state).toBe('error');
+  });
+
+  it('no token -> writes nothing (the hook asks for Reconnect)', async () => {
+    const { d, saved, api } = optDeps();
+    d.getToken.mockRejectedValueOnce(new Error('no token'));
+    await syncOptIn(d, optIn());
+    expect(api.shareCalendar).not.toHaveBeenCalled();
+    expect(saved).toEqual([]);
+  });
+
+  it('share succeeded but saving failed -> does not throw and does not overwrite with an error', async () => {
+    const { d, saved } = optDeps();
+    d.saveOptIn.mockRejectedValueOnce(new Error('denied'));
+    await expect(syncOptIn(d, optIn())).resolves.toBeUndefined();
+    expect(saved).toEqual([]);
+    expect(d.saveOptIn).toHaveBeenCalledTimes(1);
   });
 });

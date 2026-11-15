@@ -642,11 +642,11 @@ service cloud.firestore {
     function isValidCalendarOptIn(data) {
       return data.keys().hasAll([
           'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'enabled', 'email', 'state',
-          'aclRuleId', 'error', 'createdAt', 'updatedAt'
+          'aclRuleId', 'sharedEmail', 'error', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
           'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'enabled', 'email', 'state',
-          'aclRuleId', 'error', 'createdAt', 'updatedAt'
+          'aclRuleId', 'sharedEmail', 'error', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.teamId) &&
@@ -657,6 +657,8 @@ service cloud.firestore {
         isValidEmail(data.email) &&
         data.state in ['pending', 'shared', 'removed', 'error'] &&
         data.aclRuleId is string && data.aclRuleId.size() <= 1024 &&
+        // Coach-owned: the email the ACL rule actually shares with ('' = none).
+        data.sharedEmail is string && data.sharedEmail.size() <= 254 &&
         data.error is string && data.error.size() <= 500 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -1669,6 +1671,7 @@ service cloud.firestore {
           incoming().athleteId == athleteId &&
           incoming().state == 'pending' &&
           incoming().aclRuleId == '' &&
+          incoming().sharedEmail == '' &&
           incoming().error == '';
 
         allow update: if isVerified() &&
@@ -1687,7 +1690,7 @@ service cloud.firestore {
             (
               existing().coachId == request.auth.uid &&
               isTeamCoach(teamId) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['state', 'aclRuleId', 'error', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly(['state', 'aclRuleId', 'sharedEmail', 'error', 'updatedAt'])
             )
           );
 

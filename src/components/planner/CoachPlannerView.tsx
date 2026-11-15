@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { CalendarCheck, CalendarX, ChevronLeft, ChevronRight, Copy, Plus, RefreshCw, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { SHARE_FORBIDDEN_ERROR } from '../../calendar/syncEngine';
 import { useCalendarSync, type CalendarSync } from '../../calendar/useCalendarSync';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -8,7 +9,7 @@ import { blockForSave, currentWeekIndex, newEmptyBlock, savedBlockIdFromKey, typ
 import { addDays, weekStart } from '../../planner/dates';
 import { copyBlock, deleteBlock, getPlannerDb, saveBlock } from '../../planner/plannerService';
 import type { PlannerBlock } from '../../planner/types';
-import { usePlannerData } from '../../planner/usePlannerData';
+import { useCoachOptIns, usePlannerData } from '../../planner/usePlannerData';
 import { usePendingRequestCounts } from '../../planner/usePendingRequests';
 import { fillTemplate } from '../../planner/weekGrid';
 import { todayIso } from '../../utils/climbing';
@@ -43,6 +44,7 @@ export function CoachPlannerView() {
   const athlete = athletes.find((a) => a.id === effectiveAthleteId) ?? null;
   const pendingCounts = usePendingRequestCounts(teamId, true);
   const data = usePlannerData(effectiveAthleteId || null, sunday);
+  const coachOptIns = useCoachOptIns();
   // Runs after every confirm/edit/move/delete/approve (they all change data.syncSessions) and on open.
   const calendarSync = useCalendarSync({
     teamId,
@@ -52,6 +54,9 @@ export function CoachPlannerView() {
     planning: data.planning,
     sessions: data.syncSessions,
     loading: data.loading,
+    athletes,
+    optIns: coachOptIns.optIns,
+    optInsLoading: coachOptIns.loading,
   });
 
   // Live block unless the coach has a draft for this athlete (new, or edited).
@@ -291,9 +296,18 @@ function CalendarSyncIndicator({ sync }: { sync: CalendarSync }) {
     </span>
   );
 
+  const shareChip = sync.shareErrors > 0 && (
+    <span className={`${chip} text-red-600`} title={sync.shareError || undefined}>
+      <CalendarX className="w-3.5 h-3.5" />
+      {fillTemplate(t('calShareFailed'), { n: sync.shareErrors })}
+      {sync.shareError.startsWith(SHARE_FORBIDDEN_ERROR) && <span className="font-normal">· {t('calShareForbidden')}</span>}
+    </span>
+  );
+
   return (
     <div className="flex flex-wrap items-center gap-2" title={t('calSyncWindowNote')} aria-live="polite">
       {status}
+      {shareChip}
       {sync.needsReconnect ? (
         <>
           <button type="button" className={btn} onClick={sync.connect}>
@@ -303,7 +317,7 @@ function CalendarSyncIndicator({ sync }: { sync: CalendarSync }) {
         </>
       ) : (
         !sync.syncing &&
-        sync.unsynced > 0 && (
+        (sync.unsynced > 0 || sync.shareErrors > 0) && (
           <button type="button" className={btn} onClick={sync.retry}>
             <RefreshCw className="w-3.5 h-3.5" />
             {t('calSyncRetry')}

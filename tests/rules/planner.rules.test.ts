@@ -157,6 +157,7 @@ const optInData = (state = 'pending') => ({
   email: 'ath1@example.com',
   state,
   aclRuleId: '',
+  sharedEmail: '',
   error: '',
 });
 
@@ -442,6 +443,9 @@ describe('calendarOptIns', () => {
     await assertFails(setDoc(doc(ath1(), path), { ...optInData('shared'), ...stamps() }));
     await assertFails(setDoc(doc(ath1(), path), { ...optInData(), email: 'not-an-email', ...stamps() }));
     await assertFails(setDoc(doc(ath2(), path), { ...optInData(), athleteUid: ATH2, ...stamps() }));
+    await assertFails(setDoc(doc(ath1(), path), { ...optInData(), sharedEmail: 'ath1@example.com', ...stamps() }));
+    const { sharedEmail: _omit, ...withoutSharedEmail } = optInData();
+    await assertFails(setDoc(doc(ath1(), path), { ...withoutSharedEmail, ...stamps() }));
     await assertSucceeds(setDoc(doc(ath1(), path), { ...optInData(), ...stamps() }));
   });
 
@@ -467,6 +471,26 @@ describe('calendarOptIns', () => {
       await assertSucceeds(updateDoc(doc(coach(), path), { state: 'shared', aclRuleId: 'user:ath1@example.com', updatedAt: serverTimestamp() }));
     });
 
+    it('ath1 cannot write sharedEmail or aclRuleId', async () => {
+      await assertFails(updateDoc(doc(ath1(), path), { sharedEmail: 'ath1@example.com', updatedAt: serverTimestamp() }));
+      await assertFails(updateDoc(doc(ath1(), path), { email: 'n@example.com', sharedEmail: 'n@example.com', updatedAt: serverTimestamp() }));
+      await assertFails(updateDoc(doc(ath1(), path), { aclRuleId: 'x', updatedAt: serverTimestamp() }));
+    });
+
+    it('coach records a share: state + aclRuleId + sharedEmail + error', async () => {
+      await assertSucceeds(
+        updateDoc(doc(coach(), path), {
+          state: 'shared',
+          aclRuleId: 'user:ath1@example.com',
+          sharedEmail: 'ath1@example.com',
+          error: '',
+          updatedAt: serverTimestamp(),
+        }),
+      );
+      await assertFails(updateDoc(doc(coach(), path), { sharedEmail: 'x'.repeat(255), updatedAt: serverTimestamp() }));
+      await assertFails(updateDoc(doc(coach(), path), { sharedEmail: 5, updatedAt: serverTimestamp() }));
+    });
+
     it('coach cannot change email', async () => {
       await assertFails(updateDoc(doc(coach(), path), { email: 'evil@example.com', updatedAt: serverTimestamp() }));
     });
@@ -476,6 +500,10 @@ describe('calendarOptIns', () => {
       await assertSucceeds(getDoc(doc(coach(), path)));
       await assertFails(getDoc(doc(ath2(), path)));
       await assertFails(getDocs(collection(ath1(), `teams/${TEAM}/calendarOptIns`)));
+    });
+
+    it('coach lists all opt-ins of the team by coachId (useCoachOptIns)', async () => {
+      await assertSucceeds(getDocs(query(collection(coach(), `teams/${TEAM}/calendarOptIns`), where('coachId', '==', COACH))));
     });
   });
 });
@@ -708,6 +736,32 @@ describe('plannerService', () => {
       expect(await getData(p('changeRequests', 'req1'))).toMatchObject({ status: 'approved', coachReply: 'ok' });
     });
 
+    it('getPlanning fetches one athlete planning doc by id', async () => {
+      expect(await svc.getPlanning(TEAM, A1)).toBeNull();
+      await svc.savePlanning(TEAM, COACH, { ...planningData(), googleCalendarId: 'calA' } as never);
+      expect((await svc.getPlanning(TEAM, A1))?.googleCalendarId).toBe('calA');
+    });
+
+    it('recordOptInShare writes only the coach-owned outcome fields', async () => {
+      await seedDocs(env, { [p('calendarOptIns', A1)]: { ...optInData(), ...seeded() } });
+      await svc.recordOptInShare(TEAM, {
+        ...optInData(),
+        enabled: false, // athlete-owned: must not be written by the coach path
+        email: 'evil@example.com',
+        state: 'shared',
+        aclRuleId: 'user:ath1@example.com',
+        sharedEmail: 'ath1@example.com',
+      } as never);
+      expect(await getData(p('calendarOptIns', A1))).toMatchObject({
+        enabled: true,
+        email: 'ath1@example.com',
+        state: 'shared',
+        aclRuleId: 'user:ath1@example.com',
+        sharedEmail: 'ath1@example.com',
+        error: '',
+      });
+    });
+
     it('deleteBlock removes the block', async () => {
       await seedDocs(env, { [p('plannerBlocks', 'blk1')]: { ...blockData(), ...seeded() } });
       await svc.deleteBlock(TEAM, 'blk1');
@@ -737,7 +791,7 @@ describe('plannerService', () => {
       const o = { id: A1, teamId: TEAM, coachId: COACH, athleteId: A1, athleteUid: ATH1, enabled: true, email: 'a@example.com', state: 'pending', aclRuleId: '', error: '' };
       await svc.saveOptIn(TEAM, o as never);
       await svc.saveOptIn(TEAM, { ...o, enabled: false, email: 'b@example.com' } as never);
-      expect(await getData(p('calendarOptIns', A1))).toMatchObject({ enabled: false, email: 'b@example.com' });
+      expect(await getData(p('calendarOptIns', A1))).toMatchObject({ enabled: false, email: 'b@example.com', sharedEmail: '' });
       await expect(svc.saveOptIn(TEAM, { ...o, email: 'nope' } as never)).rejects.toThrow();
     });
   });
