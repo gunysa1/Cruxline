@@ -40,10 +40,8 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() && (
-        request.auth.token.email == 'gunysa1@amitaysadovsky.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isTeamCoach(teamId) {
@@ -621,7 +619,10 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt']) &&
               exists(/databases/$(database)/documents/invites/$(existing().inviteCode)) &&
               get(/databases/$(database)/documents/invites/$(existing().inviteCode)).data.teamId == teamId &&
-              get(/databases/$(database)/documents/invites/$(existing().inviteCode)).data.athleteId == athleteId
+              get(/databases/$(database)/documents/invites/$(existing().inviteCode)).data.athleteId == athleteId &&
+              // The invite must be claimed by this user in the same batch,
+              // so a profile can never be linked without its invite code.
+              getAfter(/databases/$(database)/documents/invites/$(existing().inviteCode)).data.claimedByUid == request.auth.uid
             ) ||
             // Action: Claimed athlete updates own body weight or grade scale preference
             (

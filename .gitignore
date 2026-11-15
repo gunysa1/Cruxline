@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Local athlete data exports — never commit
+public/assets/aistudio/
+
+# Brainstorming mockups
+.superpowers/

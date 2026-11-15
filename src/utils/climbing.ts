@@ -158,10 +158,14 @@ export function formatShortDate(iso: string): string {
 }
 
 export function generateInviteCode(): string {
+  // 32 symbols = 5 bits each; masking a random byte with 31 keeps the
+  // distribution uniform. 10 symbols = 50 bits of entropy.
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
   let code = 'CRX';
-  for (let i = 0; i < 5; i += 1) {
-    code += chars[Math.floor(Math.random() * chars.length)];
+  for (const b of bytes) {
+    code += chars[b & 31];
   }
   return code;
 }

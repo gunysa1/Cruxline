@@ -325,7 +325,7 @@ export function AuthGate() {
                           maxLength={24}
                           value={inviteCode}
                           onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                          placeholder="CRX7A9K2"
+                          placeholder="CRX7A9K2M4QX8P"
                           className="w-full ps-9 pe-3 py-2 rounded-lg border border-slate-200 font-mono text-sm uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
                         />
                       </div>
