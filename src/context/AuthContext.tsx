@@ -196,13 +196,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           where('assignedUids', 'array-contains', user.uid)
         );
 
-    const sheetFeedbackQuery = isCoach
-      ? query(collection(db, 'teams', teamId, 'sheetFeedback'), where('coachId', '==', user.uid))
-      : query(
-          collection(db, 'teams', teamId, 'sheetFeedback'),
-          where('assignedUids', 'array-contains', user.uid)
-        );
-
     const athleteDaysQuery = isCoach
       ? query(collection(db, 'teams', teamId, 'athleteDays'), where('coachId', '==', user.uid))
       : query(collection(db, 'teams', teamId, 'athleteDays'), where('athleteUid', '==', user.uid));
@@ -310,12 +303,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       (err) => handleFirestoreError(err, OperationType.LIST, `teams/${teamId}/weeklyCalendars`)
     );
 
-    const unsubSheetFeedback = onSnapshot(
-      sheetFeedbackQuery,
-      (snap) => setSheetFeedback(snap.docs.map((d) => d.data() as SheetFeedback)),
-      (err) => handleFirestoreError(err, OperationType.LIST, `teams/${teamId}/sheetFeedback`)
-    );
-
     const unsubAthleteDays = onSnapshot(
       athleteDaysQuery,
       (snap) => setAthleteDays(snap.docs.map((d) => d.data() as AthleteDay)),
@@ -377,7 +364,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unsubMesocycles();
       unsubSheets();
       unsubCalendars();
-      unsubSheetFeedback();
       unsubAthleteDays();
       unsubDossiers();
       unsubMobility();
@@ -385,6 +371,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unsubMilestones();
     };
   }, [authReady, user, userAccount]);
+
+  // Sheet feedback. Coaches list their own; athletes read one doc per assigned sheet,
+  // because rules grant athlete access from the sheet's current assignedUids (not a list).
+  const sheetIdsKey = trainingSheets.map((s) => s.id).sort().join(',');
+  useEffect(() => {
+    if (!authReady || !user || !userAccount) {
+      setSheetFeedback([]);
+      return;
+    }
+    const { teamId } = userAccount;
+    if (userAccount.role === 'coach') {
+      return onSnapshot(
+        query(collection(db, 'teams', teamId, 'sheetFeedback'), where('coachId', '==', user.uid)),
+        (snap) => setSheetFeedback(snap.docs.map((d) => d.data() as SheetFeedback)),
+        (err) => handleFirestoreError(err, OperationType.LIST, `teams/${teamId}/sheetFeedback`)
+      );
+    }
+    const ids = sheetIdsKey ? sheetIdsKey.split(',') : [];
+    const byId = new Map<string, SheetFeedback>();
+    const publish = () => setSheetFeedback([...byId.values()]);
+    publish();
+    const unsubs = ids.map((sheetId) =>
+      onSnapshot(
+        doc(db, 'teams', teamId, 'sheetFeedback', sheetId),
+        (snap) => {
+          if (snap.exists()) byId.set(sheetId, snap.data() as SheetFeedback);
+          else byId.delete(sheetId);
+          publish();
+        },
+        // A sheet that was just unassigned can briefly deny; drop its feedback instead of throwing.
+        () => {
+          byId.delete(sheetId);
+          publish();
+        }
+      )
+    );
+    return () => unsubs.forEach((u) => u());
+  }, [authReady, user, userAccount, sheetIdsKey]);
 
   useEffect(() => {
     if (!userAccount || userAccount.role !== 'coach' || dataLoading) return;

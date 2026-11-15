@@ -1187,19 +1187,17 @@ service cloud.firestore {
         allow delete: if isVerified() && isValidId(teamId) && isValidId(sheetId) && (existing().coachId == request.auth.uid || isAdmin());
       }
 
-      // Athlete feedback for a training sheet (id = sheetId; athlete-written, coach reads)
+      // Athlete feedback for a training sheet (id = sheetId; athlete-written, coach reads).
+      // Athlete access always follows the sheet's *current* assignedUids (the copy on this
+      // doc can lag), so athletes read per-doc via get and never list.
       match /sheetFeedback/{sheetId} {
         allow get: if isSignedIn() && isValidId(teamId) && isValidId(sheetId) && (
           existing().coachId == request.auth.uid ||
-          request.auth.uid in existing().assignedUids ||
           isAssignedToSheet(teamId, sheetId) ||
           isAdmin()
         );
 
-        allow list: if isSignedIn() && (
-          existing().coachId == request.auth.uid ||
-          request.auth.uid in existing().assignedUids
-        );
+        allow list: if isSignedIn() && existing().coachId == request.auth.uid;
 
         allow create: if isVerified() &&
           isValidId(teamId) &&
@@ -1220,7 +1218,10 @@ service cloud.firestore {
           isValidSheetFeedback(incoming()) &&
           incoming().updatedAt == request.time &&
           isAssignedToSheet(teamId, sheetId) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['feedback', 'updatedAt']);
+          // assignedUids / coachId may only be re-synced to the sheet's current values.
+          incoming().coachId == get(/databases/$(database)/documents/teams/$(teamId)/trainingSheets/$(sheetId)).data.coachId &&
+          incoming().assignedUids == get(/databases/$(database)/documents/teams/$(teamId)/trainingSheets/$(sheetId)).data.assignedUids &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['feedback', 'assignedUids', 'coachId', 'updatedAt']);
 
         allow delete: if isVerified() && isValidId(teamId) && isValidId(sheetId) && (
           (existing().coachId == request.auth.uid && isTeamCoach(teamId)) ||

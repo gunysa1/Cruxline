@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mergeAthleteDays, athletePainDays } from './legacy';
+import { mergeAthleteDays, athletePainDays, buildCoachInlineDays } from './legacy';
 import type { AthleteDay } from './types';
 import type { WeeklyCalendarBlock, WeeklyCalendarDay } from '../types/climbing';
 
@@ -83,5 +83,35 @@ describe('athletePainDays', () => {
     const calendars = [cal('c2', 'all', [day('2026-11-20', { hasPainFlag: true })])];
     expect(athletePainDays('a1', calendars, [], false)).toEqual([]);
     expect(athletePainDays('a1', calendars, [], true)).toHaveLength(1);
+  });
+});
+
+describe('buildCoachInlineDays', () => {
+  it('never writes athlete overlay values into a squad calendar', () => {
+    const legacy = [day('2026-11-15'), day('2026-11-16')];
+    const overlay = [ad('2026-11-15', { summary: 'A private', hasPainFlag: true, painNote: 'A pain' })];
+    const draft = mergeAthleteDays(legacy, overlay); // what the coach sees filtered to athlete A
+    const payload = buildCoachInlineDays(legacy, draft, overlay);
+    expect(payload[0].athleteSummary).toBe('legacy summary');
+    expect(payload[0].hasPainFlag).toBe(false);
+    expect(payload[0].painNote).toBe('');
+    expect(payload).toEqual(legacy);
+  });
+
+  it('patches coach edits on days without an overlay', () => {
+    const legacy = [day('2026-11-15'), day('2026-11-16')];
+    const overlay = [ad('2026-11-15', { summary: 'A private' })];
+    const draft = mergeAthleteDays(legacy, overlay).map((d) =>
+      d.date === '2026-11-16' ? { ...d, athleteSummary: 'coach edit', hasPainFlag: true, painNote: 'n' } : d
+    );
+    const payload = buildCoachInlineDays(legacy, draft, overlay);
+    expect(payload[0]).toEqual(legacy[0]);
+    expect(payload[1]).toEqual({ ...legacy[1], athleteSummary: 'coach edit', hasPainFlag: true, painNote: 'n' });
+  });
+
+  it('ignores non-inline fields from the draft', () => {
+    const legacy = [day('2026-11-15')];
+    const draft = [{ ...legacy[0], dailyGoal: 'overlay goal', blocks: ['x'] }];
+    expect(buildCoachInlineDays(legacy, draft, [])).toEqual(legacy);
   });
 });

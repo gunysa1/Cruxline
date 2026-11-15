@@ -78,3 +78,29 @@ export function athletePainDays(
 
   return [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
 }
+
+/**
+ * Payload for a coach inline save of a weekly calendar's legacy `days`.
+ * Starts from the stored legacy days and patches in only the inline fields
+ * (summary / pain) the coach edited, and only on dates with no athlete
+ * overlay. Athlete-owned athleteDays values are never written into the
+ * calendar (they would leak to every squad member).
+ */
+export function buildCoachInlineDays(
+  legacyDays: WeeklyCalendarDay[],
+  draftDays: WeeklyCalendarDay[],
+  overlay: AthleteDay[]
+): WeeklyCalendarDay[] {
+  const overlaid = new Set(overlay.map((a) => a.date));
+  return legacyDays.map((d) => {
+    if (overlaid.has(d.date)) return d;
+    const draft = draftDays.find((x) => x.date === d.date);
+    if (!draft) return d;
+    return {
+      ...d,
+      athleteSummary: draft.athleteSummary,
+      hasPainFlag: draft.hasPainFlag,
+      painNote: draft.painNote,
+    };
+  });
+}

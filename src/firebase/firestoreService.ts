@@ -794,7 +794,8 @@ export async function updateTrainingSheetFeedback(
   sheetId: string,
   weekLabelsCount: number,
   rows: TrainingSheetRow[],
-  asAthlete?: { coachId: string; assignedUids: string[]; feedbackDocExists: boolean }
+  /** The sheet's current coachId / assignedUids (mirrored onto the feedback doc on every write). */
+  asAthlete?: { coachId: string; assignedUids: string[] }
 ): Promise<void> {
   if (asAthlete) {
     const fbPath = `teams/${teamId}/sheetFeedback/${sheetId}`;
@@ -807,8 +808,15 @@ export async function updateTrainingSheetFeedback(
     }
     const ref = doc(db, 'teams', teamId, 'sheetFeedback', sheetId);
     try {
-      if (asAthlete.feedbackDocExists) {
-        await updateDoc(ref, { feedback, updatedAt: serverTimestamp() });
+      // Decide create vs update from the server, not from the (possibly stale) local list.
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          feedback,
+          coachId: asAthlete.coachId,
+          assignedUids: asAthlete.assignedUids,
+          updatedAt: serverTimestamp(),
+        });
       } else {
         await setDoc(ref, {
           id: sheetId,

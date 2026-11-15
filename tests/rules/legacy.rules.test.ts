@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import {
   collection,
@@ -11,6 +11,7 @@ import {
   Timestamp,
   updateDoc,
   where,
+  type Firestore,
 } from 'firebase/firestore';
 import { A1, ATH1, ATH2, COACH, TEAM, createEnv, dbAs, seedDocs, seedTeam } from './setup';
 
@@ -145,6 +146,64 @@ describe('legacy weeklyCalendars', () => {
 });
 
 describe('sheetFeedback', () => {
+  it('assigned athlete can getDoc a missing feedback doc; unassigned cannot', async () => {
+    await assertSucceeds(getDoc(doc(ath1(), p('sheetFeedback', SHEET))));
+    await assertFails(getDoc(doc(ath2(), p('sheetFeedback', SHEET))));
+  });
+
+  describe('after the sheet assignment changed', () => {
+    it('athlete added after the feedback doc exists can update it and syncs assignedUids', async () => {
+      await seedDocs(env, {
+        [p('trainingSheets', SHEET)]: { ...sheetData(), assignedUids: [ATH1, ATH2] },
+        [p('sheetFeedback', SHEET)]: { ...feedbackData(), ...seeded() },
+      });
+      await assertSucceeds(getDoc(doc(ath2(), p('sheetFeedback', SHEET))));
+      await assertSucceeds(
+        updateDoc(doc(ath2(), p('sheetFeedback', SHEET)), {
+          feedback: { r1: ['from ath2', ''] },
+          assignedUids: [ATH1, ATH2],
+          coachId: COACH,
+          updatedAt: serverTimestamp(),
+        }),
+      );
+      let stored: unknown;
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        stored = (await getDoc(doc(ctx.firestore() as unknown as Firestore, p('sheetFeedback', SHEET)))).data()?.assignedUids;
+      });
+      expect(stored).toEqual([ATH1, ATH2]);
+    });
+
+    it('update must set assignedUids to the sheet current value', async () => {
+      await seedDocs(env, {
+        [p('trainingSheets', SHEET)]: { ...sheetData(), assignedUids: [ATH1, ATH2] },
+        [p('sheetFeedback', SHEET)]: { ...feedbackData(), ...seeded() },
+      });
+      await assertFails(
+        updateDoc(doc(ath2(), p('sheetFeedback', SHEET)), {
+          feedback: { r1: ['x'] },
+          assignedUids: [ATH2],
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    });
+
+    it('athlete removed from the sheet can no longer read or write the feedback doc', async () => {
+      await seedDocs(env, {
+        [p('trainingSheets', SHEET)]: { ...sheetData(), assignedUids: [ATH2] },
+        [p('sheetFeedback', SHEET)]: { ...feedbackData(), assignedUids: [ATH1], ...seeded() },
+      });
+      await assertFails(getDoc(doc(ath1(), p('sheetFeedback', SHEET))));
+      await assertFails(
+        updateDoc(doc(ath1(), p('sheetFeedback', SHEET)), {
+          feedback: { r1: ['x'] },
+          assignedUids: [ATH2],
+          coachId: COACH,
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    });
+  });
+
   it('assigned athlete creates sheetFeedback', async () => {
     await assertSucceeds(setDoc(doc(ath1(), p('sheetFeedback', SHEET)), feedbackData()));
   });
@@ -195,8 +254,25 @@ describe('sheetFeedback', () => {
         getDocs(query(collection(coach(), `teams/${TEAM}/sheetFeedback`), where('coachId', '==', COACH))),
       );
       await assertSucceeds(getDoc(doc(ath1(), p('sheetFeedback', SHEET))));
-      await assertSucceeds(
+    });
+
+    it('athletes cannot list sheetFeedback (reads go per-doc through the sheet assignment)', async () => {
+      await assertFails(
         getDocs(query(collection(ath1(), `teams/${TEAM}/sheetFeedback`), where('assignedUids', 'array-contains', ATH1))),
+      );
+    });
+
+    it('athlete may sync assignedUids/coachId only to the sheet current values', async () => {
+      await assertSucceeds(
+        updateDoc(doc(ath1(), p('sheetFeedback', SHEET)), {
+          feedback: { r1: ['ok', ''] },
+          assignedUids: [ATH1],
+          coachId: COACH,
+          updatedAt: serverTimestamp(),
+        }),
+      );
+      await assertFails(
+        updateDoc(doc(ath1(), p('sheetFeedback', SHEET)), { coachId: ATH1, updatedAt: serverTimestamp() }),
       );
     });
 

@@ -367,7 +367,6 @@ export function TrainingPlansView({ onStartLoggedWorkout }: TrainingPlansViewPro
           : {
               coachId: activeSheet.coachId,
               assignedUids: activeSheet.assignedUids,
-              feedbackDocExists: Boolean(activeSheetFeedback),
             }
       );
       setFeedbackDirty(false);

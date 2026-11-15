@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { mergeAthleteDays } from '../../planner/legacy';
+import { buildCoachInlineDays, mergeAthleteDays } from '../../planner/legacy';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   deleteWeeklyCalendar,
@@ -235,7 +235,8 @@ export function WeeklyCalendarTab({
         team.id,
         activeCalendar.id,
         activeCalendar.startDate,
-        draftDays,
+        // Coach writes the shared legacy days: never with athlete overlay values.
+        isCoach ? buildCoachInlineDays(activeCalendar.days, draftDays, ownerAthleteDays) : draftDays,
         isCoach || !user || !userAccount?.athleteId
           ? undefined
           : {
@@ -683,6 +684,9 @@ export function WeeklyCalendarTab({
           {/* 7-day grid: Sunday..Saturday */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 divide-y md:divide-y-0 md:gap-px bg-slate-200">
             {draftDays.map((day, dayIdx) => {
+              // Athlete-owned values shown to a coach are read-only (they live in athleteDays).
+              const lockedForCoach =
+                isCoach && ownerAthleteDays.some((a) => a.date === day.date);
               const combinedText = [
                 ...day.blocks,
                 day.amSession,
@@ -791,6 +795,7 @@ export function WeeklyCalendarTab({
                       </span>
                       <button
                         type="button"
+                        disabled={lockedForCoach}
                         onClick={() =>
                           updateInlineDay(dayIdx, { hasPainFlag: !day.hasPainFlag })
                         }
@@ -808,6 +813,7 @@ export function WeeklyCalendarTab({
                     <textarea
                       rows={2}
                       maxLength={isCoach ? 1500 : 1000}
+                      readOnly={lockedForCoach}
                       value={day.athleteSummary}
                       onChange={(e) => updateInlineDay(dayIdx, { athleteSummary: e.target.value })}
                       placeholder={t('athleteSummaryPlaceholder')}
@@ -818,6 +824,7 @@ export function WeeklyCalendarTab({
                       <input
                         type="text"
                         maxLength={300}
+                        readOnly={lockedForCoach}
                         value={day.painNote}
                         onChange={(e) => updateInlineDay(dayIdx, { painNote: e.target.value })}
                         placeholder={t('painNotePlaceholder')}
