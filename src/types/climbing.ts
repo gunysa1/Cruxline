@@ -180,6 +180,18 @@ export interface TrainingSheet {
   updatedAt?: Timestamp;
 }
 
+/** Athlete-written feedback for a training sheet; doc id == sheetId. */
+export interface SheetFeedback {
+  id: string;
+  teamId: string;
+  coachId: string;
+  sheetId: string;
+  assignedUids: string[];
+  feedback: Record<string, string[]>; // rowId -> per-week feedback
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
 export interface WeeklyCalendarDay {
   dayIndex: number; // 0 = Sun .. 6 = Sat
   date: string; // YYYY-MM-DD

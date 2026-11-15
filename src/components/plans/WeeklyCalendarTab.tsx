@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { mergeAthleteDays } from '../../planner/legacy';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   deleteWeeklyCalendar,
@@ -51,7 +52,7 @@ export function WeeklyCalendarTab({
   externalCreateTrigger = 0,
   externalCreateCamp = false,
 }: WeeklyCalendarTabProps) {
-  const { user, userAccount, team, athletes, weeklyCalendars } = useAuth();
+  const { user, userAccount, team, athletes, weeklyCalendars, athleteDays } = useAuth();
   const { lang, t, tCalendarDayName, formatDate, formatShort } = useLanguage();
   const isCoach = userAccount?.role === 'coach';
 
@@ -86,10 +87,33 @@ export function WeeklyCalendarTab({
   const activeCalendar =
     filteredCalendars.find((c) => c.id === selectedCalendarId) || filteredCalendars[0] || null;
 
+  // Whose athleteDays apply to the active calendar: the athlete themself, or for a
+  // coach the calendar's target athlete (or the filtered athlete on a squad calendar).
+  const dayOwnerAthleteId = !activeCalendar
+    ? null
+    : !isCoach
+      ? userAccount?.athleteId || null
+      : activeCalendar.targetAthleteId !== 'all'
+        ? activeCalendar.targetAthleteId
+        : athleteFilter !== 'all'
+          ? athleteFilter
+          : null;
+
+  const ownerAthleteDays = useMemo(
+    () => (dayOwnerAthleteId ? athleteDays.filter((d) => d.athleteId === dayOwnerAthleteId) : []),
+    [athleteDays, dayOwnerAthleteId]
+  );
+
+  // Calendar days with athlete-written athleteDays merged over the legacy fields.
+  const mergedDays = useMemo(
+    () => (activeCalendar ? mergeAthleteDays(activeCalendar.days, ownerAthleteDays) : []),
+    [activeCalendar, ownerAthleteDays]
+  );
+
   useEffect(() => {
     if (activeCalendar) {
       setDraftDays(
-        activeCalendar.days.map((d) => ({
+        mergedDays.map((d) => ({
           ...d,
           blocks: [...d.blocks],
         }))
@@ -98,7 +122,7 @@ export function WeeklyCalendarTab({
     } else {
       setDraftDays([]);
     }
-  }, [activeCalendar]);
+  }, [activeCalendar, mergedDays]);
 
   useEffect(() => {
     if (externalCreateTrigger > 0 && isCoach) {
@@ -204,9 +228,24 @@ export function WeeklyCalendarTab({
 
   const handleSaveInlineDay = async (dayIdx: number) => {
     if (!team || !activeCalendar) return;
+    if (!isCoach && (!user || !userAccount?.athleteId)) return;
     setSavingDayIdx(dayIdx);
     try {
-      await updateCalendarDaysOnly(team.id, activeCalendar.id, activeCalendar.startDate, draftDays);
+      await updateCalendarDaysOnly(
+        team.id,
+        activeCalendar.id,
+        activeCalendar.startDate,
+        draftDays,
+        isCoach || !user || !userAccount?.athleteId
+          ? undefined
+          : {
+              coachId: activeCalendar.coachId,
+              athleteId: userAccount.athleteId,
+              athleteUid: user.uid,
+              baselineDays: mergedDays,
+              existingDates: new Set(ownerAthleteDays.map((d) => d.date)),
+            }
+      );
       setDirtyDayIdx(null);
       setSavedDayIdx(dayIdx);
       setTimeout(() => {
@@ -768,7 +807,7 @@ export function WeeklyCalendarTab({
 
                     <textarea
                       rows={2}
-                      maxLength={1500}
+                      maxLength={isCoach ? 1500 : 1000}
                       value={day.athleteSummary}
                       onChange={(e) => updateInlineDay(dayIdx, { athleteSummary: e.target.value })}
                       placeholder={t('athleteSummaryPlaceholder')}

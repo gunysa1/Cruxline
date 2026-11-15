@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Check, Copy, Search, UserPlus } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { athletePainDays } from '../../planner/legacy';
 import { useLanguage } from '../../context/LanguageContext';
 import type { AthleteProfile } from '../../types/climbing';
 import {
@@ -20,8 +21,16 @@ export function SquadOverviewView({
   onOpenAddAthlete,
   onOpenLogSessionForAthlete,
 }: SquadOverviewViewProps) {
-  const { athletes, sessions, benchmarks, mesocycles, weeklyCalendars, displayScale, dataLoading } =
-    useAuth();
+  const {
+    athletes,
+    sessions,
+    benchmarks,
+    mesocycles,
+    weeklyCalendars,
+    athleteDays,
+    displayScale,
+    dataLoading,
+  } = useAuth();
   const { t, tDiscipline, tPhase, tReadiness } = useLanguage();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ReadinessStatus>('all');
@@ -30,17 +39,14 @@ export function SquadOverviewView({
   const enriched = useMemo(() => {
     return athletes.map((athlete) => {
       const metrics = computeAthleteMetrics(athlete, sessions, benchmarks);
-      const painFlagCount = weeklyCalendars.reduce((sum, cal) => {
-        if (cal.targetAthleteId !== athlete.id) return sum;
-        return sum + cal.days.filter((d) => d.hasPainFlag).length;
-      }, 0);
+      const painFlagCount = athletePainDays(athlete.id, weeklyCalendars, athleteDays, false).length;
       return {
         athlete,
         metrics,
         painFlagCount,
       };
     });
-  }, [athletes, sessions, benchmarks, weeklyCalendars]);
+  }, [athletes, sessions, benchmarks, weeklyCalendars, athleteDays]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

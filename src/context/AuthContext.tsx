@@ -23,6 +23,7 @@ import type {
   Mesocycle,
   MobilityProtocol,
   SeasonMilestone,
+  SheetFeedback,
   SupportStaffMember,
   Team,
   TrainingSession,
@@ -30,6 +31,7 @@ import type {
   UserAccount,
   WeeklyCalendarBlock,
 } from '../types/climbing';
+import type { AthleteDay } from '../planner/types';
 
 interface AuthContextValue {
   authReady: boolean;
@@ -42,6 +44,10 @@ interface AuthContextValue {
   mesocycles: Mesocycle[];
   trainingSheets: TrainingSheet[];
   weeklyCalendars: WeeklyCalendarBlock[];
+  /** Athlete-written sheet feedback (falls back to legacy rows[].weekFeedback when absent). */
+  sheetFeedback: SheetFeedback[];
+  /** Athlete-written daily goal/summary/pain (falls back to legacy calendar day fields when absent). */
+  athleteDays: AthleteDay[];
   athleteDossiers: AthleteDossier[];
   mobilityProtocols: MobilityProtocol[];
   staffContacts: SupportStaffMember[];
@@ -67,6 +73,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [mesocycles, setMesocycles] = useState<Mesocycle[]>([]);
   const [trainingSheets, setTrainingSheets] = useState<TrainingSheet[]>([]);
   const [weeklyCalendars, setWeeklyCalendars] = useState<WeeklyCalendarBlock[]>([]);
+  const [sheetFeedback, setSheetFeedback] = useState<SheetFeedback[]>([]);
+  const [athleteDays, setAthleteDays] = useState<AthleteDay[]>([]);
   const [athleteDossiers, setAthleteDossiers] = useState<AthleteDossier[]>([]);
   const [mobilityProtocols, setMobilityProtocols] = useState<MobilityProtocol[]>([]);
   const [staffContacts, setStaffContacts] = useState<SupportStaffMember[]>([]);
@@ -188,6 +196,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           where('assignedUids', 'array-contains', user.uid)
         );
 
+    const sheetFeedbackQuery = isCoach
+      ? query(collection(db, 'teams', teamId, 'sheetFeedback'), where('coachId', '==', user.uid))
+      : query(
+          collection(db, 'teams', teamId, 'sheetFeedback'),
+          where('assignedUids', 'array-contains', user.uid)
+        );
+
+    const athleteDaysQuery = isCoach
+      ? query(collection(db, 'teams', teamId, 'athleteDays'), where('coachId', '==', user.uid))
+      : query(collection(db, 'teams', teamId, 'athleteDays'), where('athleteUid', '==', user.uid));
+
     const dossiersQuery = isCoach
       ? query(collection(db, 'teams', teamId, 'athleteDossiers'), where('coachId', '==', user.uid))
       : query(collection(db, 'teams', teamId, 'athleteDossiers'), where('athleteUid', '==', user.uid));
@@ -291,6 +310,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       (err) => handleFirestoreError(err, OperationType.LIST, `teams/${teamId}/weeklyCalendars`)
     );
 
+    const unsubSheetFeedback = onSnapshot(
+      sheetFeedbackQuery,
+      (snap) => setSheetFeedback(snap.docs.map((d) => d.data() as SheetFeedback)),
+      (err) => handleFirestoreError(err, OperationType.LIST, `teams/${teamId}/sheetFeedback`)
+    );
+
+    const unsubAthleteDays = onSnapshot(
+      athleteDaysQuery,
+      (snap) => setAthleteDays(snap.docs.map((d) => d.data() as AthleteDay)),
+      (err) => handleFirestoreError(err, OperationType.LIST, `teams/${teamId}/athleteDays`)
+    );
+
     const unsubDossiers = onSnapshot(
       dossiersQuery,
       (snap) => {
@@ -346,6 +377,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unsubMesocycles();
       unsubSheets();
       unsubCalendars();
+      unsubSheetFeedback();
+      unsubAthleteDays();
       unsubDossiers();
       unsubMobility();
       unsubStaff();
@@ -412,6 +445,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         mesocycles,
         trainingSheets,
         weeklyCalendars,
+        sheetFeedback,
+        athleteDays,
         athleteDossiers,
         mobilityProtocols,
         staffContacts,

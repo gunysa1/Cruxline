@@ -543,6 +543,29 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidSheetFeedback(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'sheetId', 'assignedUids', 'feedback', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'sheetId', 'assignedUids', 'feedback', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidId(data.sheetId) &&
+        isValidAssignedUids(data.assignedUids) &&
+        data.feedback is map && data.feedback.size() <= 50 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // The signed-in user is assigned to teams/{teamId}/trainingSheets/{sheetId}.
+    function isAssignedToSheet(teamId, sheetId) {
+      return exists(/databases/$(database)/documents/teams/$(teamId)/trainingSheets/$(sheetId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/teams/$(teamId)/trainingSheets/$(sheetId)).data.assignedUids;
+    }
+
     function isValidAthleteDay(data) {
       return data.keys().hasAll([
           'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'date', 'goal', 'summary',
@@ -1157,14 +1180,52 @@ service cloud.firestore {
                 'title', 'startLabel', 'targetAthleteId', 'targetAthleteUid',
                 'assignedUids', 'notes', 'hasFeedbackCols', 'weekLabels', 'rows', 'updatedAt'
               ])
-            ) ||
-            (
-              request.auth.uid in existing().assignedUids &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['rows', 'updatedAt'])
             )
+            // Athlete feedback lives in sheetFeedback/{sheetId}; athletes never write the sheet.
           );
 
         allow delete: if isVerified() && isValidId(teamId) && isValidId(sheetId) && (existing().coachId == request.auth.uid || isAdmin());
+      }
+
+      // Athlete feedback for a training sheet (id = sheetId; athlete-written, coach reads)
+      match /sheetFeedback/{sheetId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(sheetId) && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids ||
+          isAssignedToSheet(teamId, sheetId) ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          existing().coachId == request.auth.uid ||
+          request.auth.uid in existing().assignedUids
+        );
+
+        allow create: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(sheetId) &&
+          isValidSheetFeedback(incoming()) &&
+          incoming().id == sheetId &&
+          incoming().sheetId == sheetId &&
+          incoming().teamId == teamId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isAssignedToSheet(teamId, sheetId) &&
+          incoming().coachId == get(/databases/$(database)/documents/teams/$(teamId)/trainingSheets/$(sheetId)).data.coachId &&
+          incoming().assignedUids == get(/databases/$(database)/documents/teams/$(teamId)/trainingSheets/$(sheetId)).data.assignedUids;
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(sheetId) &&
+          isValidSheetFeedback(incoming()) &&
+          incoming().updatedAt == request.time &&
+          isAssignedToSheet(teamId, sheetId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['feedback', 'updatedAt']);
+
+        allow delete: if isVerified() && isValidId(teamId) && isValidId(sheetId) && (
+          (existing().coachId == request.auth.uid && isTeamCoach(teamId)) ||
+          isAdmin()
+        );
       }
 
       // Dated Weekly Calendars (with Inline Daily Summaries & Camp Mode)
@@ -1210,12 +1271,8 @@ service cloud.firestore {
                 'assignedUids', 'isCampMode', 'weeklyGoals', 'weeklyCoachNotes',
                 'weeklyStrengthSummary', 'days', 'updatedAt'
               ])
-            ) ||
-            // Action: Linked athlete edits inline daily summary & pain flags
-            (
-              request.auth.uid in existing().assignedUids &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['days', 'updatedAt'])
             )
+            // Athlete daily summary & pain flags live in athleteDays; athletes never write the calendar.
           );
 
         allow delete: if isVerified() && isValidId(teamId) && isValidId(calendarId) && (existing().coachId == request.auth.uid || isAdmin());

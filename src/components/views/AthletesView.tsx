@@ -11,6 +11,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { athletePainDays } from '../../planner/legacy';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   deleteAthleteProfile,
@@ -65,6 +66,7 @@ export function AthletesView({
     mesocycles,
     weeklyCalendars,
     athleteDossiers,
+    athleteDays,
     displayScale,
   } = useAuth();
   const { t, tDiscipline, tSessionType, tPhase, tDayName, tBenchmark, formatDate } = useLanguage();
@@ -109,29 +111,13 @@ export function AthletesView({
     [selectedAthlete, athleteDossiers]
   );
 
-  const athletePainAlerts = useMemo(() => {
-    if (!selectedAthlete) return [];
-    const alerts: Array<{
-      date: string;
-      calendarTitle: string;
-      painNote: string;
-      summary: string;
-    }> = [];
-    for (const cal of weeklyCalendars) {
-      if (cal.targetAthleteId !== selectedAthlete.id && cal.targetAthleteId !== 'all') continue;
-      for (const day of cal.days) {
-        if (day.hasPainFlag) {
-          alerts.push({
-            date: day.date,
-            calendarTitle: cal.title,
-            painNote: day.painNote,
-            summary: day.athleteSummary,
-          });
-        }
-      }
-    }
-    return alerts.sort((a, b) => b.date.localeCompare(a.date));
-  }, [selectedAthlete, weeklyCalendars]);
+  const athletePainAlerts = useMemo(
+    () =>
+      selectedAthlete
+        ? athletePainDays(selectedAthlete.id, weeklyCalendars, athleteDays, true)
+        : [],
+    [selectedAthlete, weeklyCalendars, athleteDays]
+  );
 
   useEffect(() => {
     setEditingDossier(false);
@@ -1080,10 +1066,12 @@ export function AthletesView({
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {athletes.map((athlete) => {
             const metrics = computeAthleteMetrics(athlete, sessions, benchmarks);
-            const cardPainCount = weeklyCalendars.reduce((sum, cal) => {
-              if (cal.targetAthleteId !== athlete.id) return sum;
-              return sum + cal.days.filter((d) => d.hasPainFlag).length;
-            }, 0);
+            const cardPainCount = athletePainDays(
+              athlete.id,
+              weeklyCalendars,
+              athleteDays,
+              false
+            ).length;
             return (
               <div
                 key={athlete.id}

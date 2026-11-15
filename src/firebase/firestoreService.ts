@@ -784,12 +784,49 @@ export async function saveTrainingSheet(params: {
   }
 }
 
+/**
+ * Saves inline matrix feedback. Coaches write the legacy `rows[].weekFeedback`
+ * on the sheet; athletes write `sheetFeedback/{sheetId}` (they can no longer
+ * write the sheet itself).
+ */
 export async function updateTrainingSheetFeedback(
   teamId: string,
   sheetId: string,
   weekLabelsCount: number,
-  rows: TrainingSheetRow[]
+  rows: TrainingSheetRow[],
+  asAthlete?: { coachId: string; assignedUids: string[]; feedbackDocExists: boolean }
 ): Promise<void> {
+  if (asAthlete) {
+    const fbPath = `teams/${teamId}/sheetFeedback/${sheetId}`;
+    const feedback: Record<string, string[]> = {};
+    for (const r of rows.slice(0, SCHEMA_LIMITS.MAX_SHEET_ROWS)) {
+      if (!r.id) continue;
+      feedback[r.id] = Array.from({ length: weekLabelsCount }, (_, idx) =>
+        clampString(r.weekFeedback?.[idx] || '', 120)
+      );
+    }
+    const ref = doc(db, 'teams', teamId, 'sheetFeedback', sheetId);
+    try {
+      if (asAthlete.feedbackDocExists) {
+        await updateDoc(ref, { feedback, updatedAt: serverTimestamp() });
+      } else {
+        await setDoc(ref, {
+          id: sheetId,
+          teamId,
+          coachId: asAthlete.coachId,
+          sheetId,
+          assignedUids: asAthlete.assignedUids,
+          feedback,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, fbPath);
+    }
+    return;
+  }
+
   const path = `teams/${teamId}/trainingSheets/${sheetId}`;
   const safeRows = rows.slice(0, SCHEMA_LIMITS.MAX_SHEET_ROWS).map((r) => ({
     id: clampString(r.id, 64) || createId('row'),
@@ -935,14 +972,83 @@ export async function saveWeeklyCalendar(params: {
   }
 }
 
+/**
+ * Saves inline daily summary / pain edits. Coaches write the legacy calendar
+ * `days`; athletes write one `athleteDays/{athleteId}_{date}` doc per changed
+ * day (they can no longer write the calendar itself).
+ */
 export async function updateCalendarDaysOnly(
   teamId: string,
   calendarId: string,
   startDate: string,
-  days: WeeklyCalendarDay[]
+  days: WeeklyCalendarDay[],
+  asAthlete?: {
+    coachId: string;
+    athleteId: string;
+    athleteUid: string;
+    /** Days as currently displayed (athleteDays merged over legacy); only changed days are written. */
+    baselineDays: WeeklyCalendarDay[];
+    /** Dates that already have an athleteDays doc. */
+    existingDates: ReadonlySet<string>;
+  }
 ): Promise<void> {
-  const path = `teams/${teamId}/weeklyCalendars/${calendarId}`;
   const safeDays = normalizeCalendarDays(startDate, days);
+  if (asAthlete) {
+    const athPath = `teams/${teamId}/athleteDays`;
+    const baseDays = normalizeCalendarDays(startDate, asAthlete.baselineDays);
+    const batch = writeBatch(db);
+    let writes = 0;
+    for (const day of safeDays) {
+      const base = baseDays.find((b) => b.date === day.date);
+      const summary = day.athleteSummary.slice(0, 1000);
+      const painNote = day.painNote.slice(0, 500);
+      if (
+        base &&
+        base.athleteSummary === day.athleteSummary &&
+        base.hasPainFlag === day.hasPainFlag &&
+        base.painNote === day.painNote
+      ) {
+        continue;
+      }
+      const dayId = `${asAthlete.athleteId}_${day.date}`;
+      const ref = doc(db, 'teams', teamId, 'athleteDays', dayId);
+      if (asAthlete.existingDates.has(day.date)) {
+        batch.update(ref, {
+          summary,
+          hasPainFlag: day.hasPainFlag,
+          painNote,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(ref, {
+          id: dayId,
+          teamId,
+          coachId: asAthlete.coachId,
+          athleteId: asAthlete.athleteId,
+          athleteUid: asAthlete.athleteUid,
+          date: day.date,
+          // Goal stays coach-owned on the calendar; UI falls back to dailyGoal when empty.
+          goal: '',
+          summary,
+          readiness: null,
+          hasPainFlag: day.hasPainFlag,
+          painNote,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      writes += 1;
+    }
+    if (writes === 0) return;
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, athPath);
+    }
+    return;
+  }
+
+  const path = `teams/${teamId}/weeklyCalendars/${calendarId}`;
   try {
     await updateDoc(doc(db, 'teams', teamId, 'weeklyCalendars', calendarId), {
       days: safeDays,
