@@ -15,3 +15,6 @@ public/assets/aistudio/
 
 # Personal Claude Code settings
 .claude/settings.local.json
+
+# Firebase CLI deploy cache
+.firebase/
