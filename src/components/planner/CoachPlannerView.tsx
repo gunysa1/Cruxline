@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
-import { ChevronLeft, ChevronRight, Copy, Plus, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { CalendarCheck, CalendarX, ChevronLeft, ChevronRight, Copy, Plus, RefreshCw, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { useCalendarSync, type CalendarSync } from '../../calendar/useCalendarSync';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { blockForSave, currentWeekIndex, newEmptyBlock, savedBlockIdFromKey, type BlockDraft } from '../../planner/blockEdit';
@@ -42,6 +43,16 @@ export function CoachPlannerView() {
   const athlete = athletes.find((a) => a.id === effectiveAthleteId) ?? null;
   const pendingCounts = usePendingRequestCounts(teamId, true);
   const data = usePlannerData(effectiveAthleteId || null, sunday);
+  // Runs after every confirm/edit/move/delete/approve (they all change data.syncSessions) and on open.
+  const calendarSync = useCalendarSync({
+    teamId,
+    coachId,
+    athleteId: effectiveAthleteId,
+    athleteName: athlete?.name ?? '',
+    planning: data.planning,
+    sessions: data.syncSessions,
+    loading: data.loading,
+  });
 
   // Live block unless the coach has a draft for this athlete (new, or edited).
   const liveKey = data.block ? `${effectiveAthleteId}|${data.block.id}` : '';
@@ -138,6 +149,8 @@ export function CoachPlannerView() {
           </button>
         </div>
 
+        <CalendarSyncIndicator sync={calendarSync} />
+
         <div className="ms-auto flex flex-wrap items-center gap-2">
           {dirty && <span className="text-xs text-amber-600">{t('plannerUnsaved')}</span>}
           <button type="button" className={btn} onClick={startNew} disabled={!athlete}>
@@ -228,6 +241,74 @@ export function CoachPlannerView() {
             setAthleteId(targetAthleteId);
           }}
         />
+      )}
+    </div>
+  );
+}
+
+function CalendarSyncIndicator({ sync }: { sync: CalendarSync }) {
+  const { t } = useLanguage();
+  const chip = 'inline-flex items-center gap-1 text-xs font-medium';
+  const hintText =
+    sync.hint === 'loading'
+      ? t('calSyncLoading')
+      : sync.hint === 'reconnect'
+        ? t('calSyncReconnectHint')
+        : sync.hint === 'connectFailed'
+          ? t('calSyncConnectFailed')
+          : '';
+
+  if (!sync.configured || !sync.connected) {
+    return (
+      <div className="flex flex-wrap items-center gap-2" title={t('calSyncWindowNote')}>
+        <span className={`${chip} text-slate-500`}>
+          <CalendarX className="w-3.5 h-3.5" />
+          {t('calSyncNotConnected')}
+        </span>
+        <button type="button" className={btn} onClick={sync.connect} disabled={!sync.configured}>
+          {t('calSyncConnect')}
+        </button>
+        {!sync.configured && <span className="text-xs text-slate-500">{t('calSyncUnconfigured')}</span>}
+        {hintText && <span className="text-xs text-amber-600" role="status">{hintText}</span>}
+      </div>
+    );
+  }
+
+  const status = sync.syncing ? (
+    <span className={`${chip} text-slate-500`}>
+      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+      {t('calSyncSyncing')}
+    </span>
+  ) : sync.unsynced === 0 ? (
+    <span className={`${chip} text-emerald-700`}>
+      <CalendarCheck className="w-3.5 h-3.5" />
+      {t('calSyncSynced')}
+    </span>
+  ) : (
+    <span className={`${chip} text-amber-700`} title={sync.lastError || undefined}>
+      <CalendarX className="w-3.5 h-3.5" />
+      {fillTemplate(t('calSyncNotSynced'), { n: sync.unsynced })}
+    </span>
+  );
+
+  return (
+    <div className="flex flex-wrap items-center gap-2" title={t('calSyncWindowNote')} aria-live="polite">
+      {status}
+      {sync.needsReconnect ? (
+        <>
+          <button type="button" className={btn} onClick={sync.connect}>
+            {t('calSyncReconnect')}
+          </button>
+          <span className="text-xs text-amber-600">{hintText || t('calSyncReconnectHint')}</span>
+        </>
+      ) : (
+        !sync.syncing &&
+        sync.unsynced > 0 && (
+          <button type="button" className={btn} onClick={sync.retry}>
+            <RefreshCw className="w-3.5 h-3.5" />
+            {t('calSyncRetry')}
+          </button>
+        )
       )}
     </div>
   );

@@ -53,6 +53,8 @@ export interface PlannerData {
   block: PlannerBlock | null;
   week: PlannerWeek | null;
   sessions: PlannedSession[];
+  /** Raw session docs incl. 'deleted' tombstones (calendar sync input). */
+  syncSessions: PlannedSession[];
   days: AthleteDay[];
   requests: ChangeRequest[];
   planning: AthletePlanning | null;
@@ -161,6 +163,7 @@ export function usePlannerData(athleteId: string | null, sunday: string): Planne
       week: weeks.data[0] ?? null,
       // Coach sees drafts too; tombstones ('deleted') only await calendar cleanup.
       sessions: sessions.data.filter((s) => s.status !== 'deleted'),
+      syncSessions: sessions.data,
       days: days.data,
       requests: requests.data,
       planning: planningKey && planningState.key === planningKey ? planningState.data : null,

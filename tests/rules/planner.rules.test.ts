@@ -644,6 +644,64 @@ describe('plannerService', () => {
       expect((await getData(p('athletePlanning', A1)))?.maxGroupsPerSession).toBe(3);
     });
 
+    it('updateSessionSync writes only the sync map; coach edits made meanwhile survive', async () => {
+      await seedDocs(env, { [p('plannedSessions', 'ps1')]: { ...sessionData('ps1'), ...seeded() } });
+      const stale = (await getDoc(doc(coach(), p('plannedSessions', 'ps1')))).data() as PlannedSession;
+      // Coach moves the session while the Google call is in flight.
+      await svc.savePlannedSession(TEAM, COACH, { id: 'ps1', athleteId: A1, athleteUid: ATH1, date: '2026-11-19', title: 'Moved' });
+      const sync = { state: 'synced' as const, eventId: 'ev1', error: '', syncedHash: svc.syncHash(stale) };
+      expect(await svc.updateSessionSync(TEAM, 'ps1', sync)).toBe(true);
+      const after = await getData(p('plannedSessions', 'ps1'));
+      expect(after).toMatchObject({ date: '2026-11-19', title: 'Moved', sync });
+      // The stale hash no longer matches, so the move is pushed next run.
+      expect(svc.syncHash(after as PlannedSession)).not.toBe(sync.syncedHash);
+      expect(await svc.updateSessionSync(TEAM, 'missing', sync)).toBe(false);
+    });
+
+    it('updateSessionSync: athlete cannot write sync state', async () => {
+      await seedDocs(env, { [p('plannedSessions', 'ps1')]: { ...sessionData('ps1'), ...seeded() } });
+      svc.setPlannerDb(ath1());
+      await expect(
+        svc.updateSessionSync(TEAM, 'ps1', { state: 'synced', eventId: 'x', error: '', syncedHash: '' }),
+      ).rejects.toThrow();
+      svc.setPlannerDb(coach());
+    });
+
+    it('removePlannedSession hard-deletes a tombstone', async () => {
+      await seedDocs(env, { [p('plannedSessions', 'ps1')]: { ...sessionData('ps1', 'deleted'), ...seeded() } });
+      await svc.removePlannedSession(TEAM, 'ps1');
+      expect((await getDoc(doc(coach(), p('plannedSessions', 'ps1')))).exists()).toBe(false);
+    });
+
+    it('deletePlannedSession re-reads the doc: a stale snapshot without eventId still tombstones', async () => {
+      await seedDocs(env, {
+        [p('plannedSessions', 'ps1')]: {
+          ...sessionData('ps1'),
+          sync: { state: 'synced', eventId: 'ev1', error: '', syncedHash: 'h' },
+          ...seeded(),
+        },
+      });
+      const staleSnapshot = { ...(sessionData('ps1') as unknown as PlannedSession) };
+      await svc.deletePlannedSession(TEAM, staleSnapshot);
+      expect(await getData(p('plannedSessions', 'ps1'))).toMatchObject({ status: 'deleted', sync: { eventId: 'ev1' } });
+    });
+
+    it('setPlanningCalendarId creates a default doc, then only touches googleCalendarId', async () => {
+      expect(await svc.setPlanningCalendarId(TEAM, COACH, A1, 'cal1')).toBe('cal1');
+      const created = await getData(p('athletePlanning', A1));
+      expect(created).toMatchObject({ googleCalendarId: 'cal1', maxGroupsPerSession: 2, slots: [] });
+
+      await env.clearFirestore();
+      await seedTeam(env);
+      await seedDocs(env, { [p('athletePlanning', A1)]: { ...planningData(), maxGroupsPerSession: 4, ...seeded() } });
+      expect(await svc.setPlanningCalendarId(TEAM, COACH, A1, 'cal2')).toBe('cal2');
+      const updated = await getData(p('athletePlanning', A1));
+      expect(updated).toMatchObject({ googleCalendarId: 'cal2', maxGroupsPerSession: 4, slots: planningData().slots });
+      // An id already stored wins (no overwrite).
+      expect(await svc.setPlanningCalendarId(TEAM, COACH, A1, 'cal3')).toBe('cal2');
+      expect((await getData(p('athletePlanning', A1)))?.googleCalendarId).toBe('cal2');
+    });
+
     it('decideChangeRequest approves a pending request', async () => {
       await seedDocs(env, { [p('changeRequests', 'req1')]: { ...requestData('req1'), ...seeded() } });
       await svc.decideChangeRequest(TEAM, 'req1', 'approved', 'ok');

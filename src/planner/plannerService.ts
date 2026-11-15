@@ -16,6 +16,7 @@ import {
 import type { AthleteProfile } from '../types/climbing';
 import { createId } from '../utils/climbing';
 import { addDays, weekDates } from './dates';
+import { defaultPlanning } from './planningEdit';
 import type {
   AthleteDay,
   AthletePlanning,
@@ -110,8 +111,8 @@ function cleanRow(r: BlockRow, weekCount: number): BlockRow {
 
 const SYNC_NONE = { state: 'none', eventId: '', error: '', syncedHash: '' } as const;
 
-/** Hash of the fields that show up in the calendar event; a change means re-sync. */
-function syncHash(s: Pick<PlannedSession, 'date' | 'startTime' | 'endTime' | 'place' | 'title' | 'prescription' | 'gradeRange' | 'sessionType'>): string {
+/** Hash of the fields that show up in the calendar event; a change means re-sync. THE sync hash (also used by the sync engine). */
+export function syncHash(s: Pick<PlannedSession, 'date' | 'startTime' | 'endTime' | 'place' | 'title' | 'prescription' | 'gradeRange' | 'sessionType'>): string {
   return JSON.stringify([s.date, s.startTime, s.endTime, s.place, s.title, s.prescription, s.gradeRange, s.sessionType]);
 }
 
@@ -262,12 +263,52 @@ export async function deletePlannedSession(teamId: string, s: PlannedSession): P
   try {
     const db = await getPlannerDb();
     const r = ref(db, teamId, 'plannedSessions', s.id);
+    // Re-read: a sync that just finished may have attached an eventId the caller's snapshot lacks.
+    const fresh = await getDoc(r);
+    if (!fresh.exists()) return;
+    const eventId = (fresh.data() as PlannedSession).sync?.eventId || s.sync?.eventId;
     // Only a calendar event needs cleanup; without one the doc can simply go.
-    if (!s.sync?.eventId) {
+    if (!eventId) {
       await deleteDoc(r);
     } else {
       await updateDoc(r, { status: 'deleted', 'sync.state': 'pending', updatedAt: serverTimestamp() });
     }
+  } catch (err) {
+    return fail(err, 'DELETE', path);
+  }
+}
+
+/**
+ * Sync engine write-back: touches ONLY the sync map (and updatedAt), so coach edits made while
+ * a Google call was in flight are never overwritten. Returns false if the session no longer exists.
+ */
+export async function updateSessionSync(teamId: string, sessionId: string, sync: PlannedSession['sync']): Promise<boolean> {
+  const path = `teams/${teamId}/plannedSessions/${sessionId}`;
+  try {
+    const db = await getPlannerDb();
+    const r = ref(db, teamId, 'plannedSessions', sessionId);
+    if (!(await getDoc(r)).exists()) return false;
+    await updateDoc(r, {
+      sync: {
+        state: sync.state,
+        eventId: clampString(sync.eventId, 1024),
+        error: clampString(sync.error, 500),
+        syncedHash: clampString(sync.syncedHash, 128),
+      },
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (err) {
+    return fail(err, 'UPDATE', path);
+  }
+}
+
+/** Hard delete (used by the sync engine once a tombstone's event is gone). */
+export async function removePlannedSession(teamId: string, sessionId: string): Promise<void> {
+  const path = `teams/${teamId}/plannedSessions/${sessionId}`;
+  try {
+    const db = await getPlannerDb();
+    await deleteDoc(ref(db, teamId, 'plannedSessions', sessionId));
   } catch (err) {
     return fail(err, 'DELETE', path);
   }
@@ -521,6 +562,43 @@ export async function savePlanning(teamId: string, coachId: string, p: AthletePl
       maxGroupsPerSession: clampInt(p.maxGroupsPerSession ?? 2, 1, 10),
       googleCalendarId: clampString(p.googleCalendarId, 1024),
     });
+  } catch (err) {
+    return fail(err, 'WRITE', path);
+  }
+}
+
+/**
+ * Persist ONLY googleCalendarId (never the rest of a possibly stale profile). Creates the
+ * planning doc from defaults when missing. If a calendar id is already stored, keeps it and
+ * returns it (the caller's new calendar is then unused).
+ */
+export async function setPlanningCalendarId(teamId: string, coachId: string, athleteId: string, calendarId: string): Promise<string> {
+  const path = `teams/${teamId}/athletePlanning/${athleteId}`;
+  try {
+    const db = await getPlannerDb();
+    const r = ref(db, teamId, 'athletePlanning', athleteId);
+    const snap = await getDoc(r);
+    const id = clampString(calendarId, 1024);
+    if (snap.exists()) {
+      const current = (snap.data() as AthletePlanning).googleCalendarId;
+      if (current) return current;
+      await updateDoc(r, { googleCalendarId: id, updatedAt: serverTimestamp() });
+    } else {
+      const d = defaultPlanning(athleteId);
+      await setDoc(r, {
+        id: athleteId,
+        teamId,
+        coachId,
+        athleteId,
+        slots: d.slots,
+        rules: d.rules,
+        maxGroupsPerSession: d.maxGroupsPerSession,
+        googleCalendarId: id,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
   } catch (err) {
     return fail(err, 'WRITE', path);
   }

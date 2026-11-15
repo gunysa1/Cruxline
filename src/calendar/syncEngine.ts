@@ -1,0 +1,116 @@
+// Pushes a coach's confirmed planned sessions to Google Calendar. Runs in the coach's browser;
+// no server. runSync never throws and never drops a session: every failure is written back
+// as sync.state 'error' (tombstones stay until their event delete succeeds).
+import type * as calendarApi from './calendarApi';
+import { invalidateToken } from './googleAuth';
+import { syncHash } from '../planner/plannerService';
+import type { PlannedSession } from '../planner/types';
+
+export { syncHash };
+
+export type SyncOp = { kind: 'upsert'; session: PlannedSession } | { kind: 'delete'; session: PlannedSession };
+
+export function planSyncOps(sessions: PlannedSession[]): SyncOp[] {
+  const ops: SyncOp[] = [];
+  for (const s of sessions) {
+    if (s.status === 'deleted') {
+      ops.push({ kind: 'delete', session: s });
+    } else if (s.status === 'confirmed' && (s.sync?.state !== 'synced' || s.sync?.syncedHash !== syncHash(s))) {
+      ops.push({ kind: 'upsert', session: s });
+    }
+  }
+  return ops;
+}
+
+export interface SyncDeps {
+  getToken: () => Promise<string>;
+  api: typeof calendarApi;
+  ensureCalendar: () => Promise<string>;
+  save: (s: PlannedSession) => Promise<void>;
+  remove: (s: PlannedSession) => Promise<void>;
+}
+
+const MAX_ERROR = 500;
+
+function messageOf(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  return (m || 'Unknown error').slice(0, MAX_ERROR);
+}
+
+function timeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
+export async function runSync(deps: SyncDeps, ops: SyncOp[]): Promise<{ ok: number; failed: number }> {
+  let ok = 0;
+  let failed = 0;
+  if (ops.length === 0) return { ok, failed };
+
+  const tz = timeZone();
+  let token: Promise<string> | null = null;
+  let calendarId: Promise<string> | null = null;
+  const getToken = () => (token ??= deps.getToken());
+  const getCalendar = () => (calendarId ??= getToken().then(() => deps.ensureCalendar()));
+
+  const markError = async (s: PlannedSession, e: unknown) => {
+    failed += 1;
+    try {
+      await deps.save({ ...s, sync: { ...s.sync, state: 'error', error: messageOf(e) } });
+    } catch (saveErr) {
+      console.error('calendar sync: could not record error', s.id, saveErr);
+    }
+  };
+
+  for (const op of ops) {
+    const s = op.session;
+    try {
+      if (op.kind === 'delete') {
+        if (s.sync?.eventId) {
+          await deps.api.deleteEvent(await getToken(), await getCalendar(), s.sync.eventId);
+        }
+        await deps.remove(s);
+      } else {
+        const t = await getToken();
+        const cal = await getCalendar();
+        const eventId = await deps.api.upsertEvent(t, cal, s.sync?.eventId ?? '', deps.api.toEventBody(s, tz));
+        await deps.save({ ...s, sync: { state: 'synced', eventId, error: '', syncedHash: syncHash(s) } });
+      }
+      ok += 1;
+    } catch (e) {
+      if (e instanceof deps.api.CalendarError && e.status === 401) {
+        invalidateToken();
+        token = null; // the next op asks for a fresh (silent) token
+      }
+      await markError(s, e);
+    }
+  }
+  return { ok, failed };
+}
+
+/** Identity of a sync attempt: same content + status + event = same outcome expected. */
+export function attemptKey(s: PlannedSession): string {
+  return `${s.status}|${s.sync?.eventId ?? ''}|${syncHash(s)}`;
+}
+
+/**
+ * Loop guard for automatic runs: skips ops whose identical attempt already failed this
+ * session (cleared on planner open / manual retry / reconnect), and patches in event ids
+ * learned from a just-finished upsert the snapshot may not show yet (no duplicate events).
+ */
+export function retryableOps(
+  ops: SyncOp[],
+  failed: ReadonlyMap<string, string>,
+  knownEventIds: ReadonlyMap<string, string>,
+): SyncOp[] {
+  return ops
+    .filter((op) => failed.get(op.session.id) !== attemptKey(op.session))
+    .map((op) => {
+      const known = knownEventIds.get(op.session.id);
+      if (op.kind !== 'upsert' || op.session.sync?.eventId || !known) return op;
+      return { kind: 'upsert', session: { ...op.session, sync: { ...op.session.sync, eventId: known } } };
+    });
+}
