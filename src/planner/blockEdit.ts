@@ -21,11 +21,28 @@ export function newRow(weekCount: number, sessionType: SessionType): BlockRow {
   };
 }
 
+/**
+ * Who may read an athlete's planner docs, from the athlete's *current* link. Every save
+ * re-derives it so an unlinked or re-linked account loses access.
+ */
+export function athleteIdentity(athlete: Pick<AthleteProfile, 'id' | 'linkedUid'>): {
+  athleteId: string;
+  athleteUid: string;
+  assignedUids: string[];
+} {
+  const uid = athlete.linkedUid || '';
+  return { athleteId: athlete.id, athleteUid: uid, assignedUids: uid ? [uid] : [] };
+}
+
+/** The block with its reader identity refreshed from the current athlete profile. */
+export function blockForSave<T extends BlockDraft>(block: T, athlete: Pick<AthleteProfile, 'id' | 'linkedUid'>): T {
+  const { athleteUid, assignedUids } = athleteIdentity(athlete);
+  return { ...block, athleteUid, assignedUids };
+}
+
 export function newEmptyBlock(athlete: Pick<AthleteProfile, 'id' | 'linkedUid'>, startDate: string, weekCount = 4): BlockDraft {
   return {
-    athleteId: athlete.id,
-    athleteUid: athlete.linkedUid,
-    assignedUids: athlete.linkedUid ? [athlete.linkedUid] : [],
+    ...athleteIdentity(athlete),
     title: '',
     startDate: weekStart(startDate),
     weekCount,

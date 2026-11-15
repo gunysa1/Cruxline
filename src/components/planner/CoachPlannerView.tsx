@@ -3,7 +3,7 @@ import { collection, getDocs, query, where } from 'firebase/firestore';
 import { ChevronLeft, ChevronRight, Copy, Plus, Save, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { currentWeekIndex, newEmptyBlock, savedBlockIdFromKey, type BlockDraft } from '../../planner/blockEdit';
+import { blockForSave, currentWeekIndex, newEmptyBlock, savedBlockIdFromKey, type BlockDraft } from '../../planner/blockEdit';
 import { addDays, weekStart } from '../../planner/dates';
 import { copyBlock, deleteBlock, getPlannerDb, saveBlock } from '../../planner/plannerService';
 import type { PlannerBlock } from '../../planner/types';
@@ -64,12 +64,13 @@ export function CoachPlannerView() {
   };
 
   const onSave = async () => {
-    if (!shown || !teamId) return;
+    if (!shown || !teamId || !athlete || shown.athleteId !== athlete.id) return;
     setSaving(true);
     setError('');
     try {
       const existingId = savedBlockIdFromKey(shownKey) ?? undefined;
-      const id = await saveBlock(teamId, coachId, { ...shown, id: existingId });
+      // Reader identity comes from the athlete's current link, not the stored block.
+      const id = await saveBlock(teamId, coachId, { ...blockForSave(shown, athlete), id: existingId });
       setDraft({ key: `${effectiveAthleteId}|${id}`, value: shown, dirty: false });
     } catch (err) {
       console.error(err);

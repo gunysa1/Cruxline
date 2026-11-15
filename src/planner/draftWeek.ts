@@ -3,11 +3,17 @@ import type {
   AthletePlanning, BlockRow, DraftSession, LoadRule, PlannedSession, PlannerBlock, PlannerWeek, TrainingSlot,
 } from './types';
 
-export interface DraftWarning {
-  kind: 'outsideBlock' | 'unmetTarget' | 'ruleViolation';
-  message: string;
-  rowId?: string;
-}
+/**
+ * Structured so the UI can render it in any language; `message` is an English fallback.
+ */
+export type DraftWarning =
+  | { kind: 'outsideBlock'; message: string; sunday: string }
+  | { kind: 'unmetTarget'; message: string; rowId: string; exercise: string; placed: number; needed: number }
+  | { kind: 'ruleViolation'; message: string; rule: 'maxConsecutive'; days: number; date: string }
+  | { kind: 'ruleViolation'; message: string; rule: 'notDayAfter'; group: string; afterGroup: string; date: string };
+
+type RuleViolation = Extract<DraftWarning, { kind: 'ruleViolation' }>;
+type RuleViolationInput = RuleViolation extends infer R ? (R extends RuleViolation ? Omit<R, 'kind' | 'message'> : never) : never;
 
 interface Slot extends TrainingSlot {
   date: string;
@@ -47,7 +53,7 @@ export function draftWeek(input: {
   if (!block || w === null) {
     return {
       sessions: [],
-      warnings: [{ kind: 'outsideBlock', message: `Week of ${sunday} is outside the training block.` }],
+      warnings: [{ kind: 'outsideBlock', sunday, message: `Week of ${sunday} is outside the training block.` }],
     };
   }
 
@@ -145,6 +151,9 @@ export function draftWeek(input: {
       warnings.push({
         kind: 'unmetTarget',
         rowId: row.id,
+        exercise: row.exercise,
+        placed,
+        needed: n,
         message: `${row.exercise}: placed ${placed} of ${n} sessions (no suitable slot).`,
       });
     }
@@ -153,19 +162,19 @@ export function draftWeek(input: {
   // Final hard-rule check over the whole picture (including confirmed sessions).
   const all = trainingDays();
   const flagged = new Set<string>();
-  const flag = (key: string, message: string) => {
+  const flag = (key: string, v: RuleViolationInput, message: string) => {
     if (flagged.has(key)) return;
     flagged.add(key);
-    warnings.push({ kind: 'ruleViolation', message });
+    warnings.push({ kind: 'ruleViolation', ...v, message } as RuleViolation);
   };
   const ordered = [...all].sort();
   for (const d of ordered) {
     if (maxConsec && !all.has(addDays(d, -1)) && runThrough(all, d) > maxConsec.days) {
-      flag(`mc${d}`, `More than ${maxConsec.days} consecutive training days starting ${d}.`);
+      flag(`mc${d}`, { rule: 'maxConsecutive', days: maxConsec.days, date: d }, `More than ${maxConsec.days} consecutive training days starting ${d}.`);
     }
     for (const r of notDayAfter) {
       if (dayGroups.get(d)?.has(r.group) && dayGroups.get(addDays(d, -1))?.has(r.afterGroup)) {
-        flag(`nda${d}${r.group}`, `${r.group} on ${d} follows ${r.afterGroup}.`);
+        flag(`nda${d}${r.group}`, { rule: 'notDayAfter', group: r.group, afterGroup: r.afterGroup, date: d }, `${r.group} on ${d} follows ${r.afterGroup}.`);
       }
     }
   }

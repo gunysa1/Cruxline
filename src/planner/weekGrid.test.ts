@@ -2,11 +2,14 @@ import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_PLANNING,
   draftIdsInWeek,
+  fillTemplate,
+  formatDraftWarning,
   formFromSession,
   formToPatch,
   isValidTime,
   newSessionForm,
   planningOrDefault,
+  sessionForSave,
   sessionsByDate,
   setDayContext,
   toggleRest,
@@ -74,6 +77,11 @@ describe('weekOrEmpty', () => {
   });
   it('unlinked athlete has no assignedUids', () => {
     expect(weekOrEmpty(null, SUN, { id: 'a', linkedUid: '' }).assignedUids).toEqual([]);
+  });
+  it('replaces a stale uid on an existing week with the current link', () => {
+    const w0 = { ...week(), athleteUid: 'old', assignedUids: ['old'] };
+    expect(weekOrEmpty(w0, SUN, { id: 'a', linkedUid: 'new' })).toMatchObject({ athleteUid: 'new', assignedUids: ['new'], weeklyGoals: 'g' });
+    expect(weekOrEmpty(w0, SUN, { id: 'a', linkedUid: '' })).toMatchObject({ athleteUid: '', assignedUids: [] });
   });
   it('realigns an existing week doc to the dates', () => {
     const w0 = week();
@@ -167,5 +175,48 @@ describe('planningOrDefault', () => {
   it('keeps an existing profile', () => {
     const real = { ...planningOrDefault(null, 'a1'), slots: [{ dayIndex: 1, startTime: '', endTime: '', place: '', label: '' }] };
     expect(planningOrDefault(real, 'a1')).toBe(real);
+  });
+});
+
+describe('fillTemplate / formatDraftWarning', () => {
+  it('fills named placeholders and leaves unknown ones', () => {
+    expect(fillTemplate('{a} of {b} {c}', { a: 1, b: 'x' })).toBe('1 of x {c}');
+  });
+  const t = (k: string) => `[${k}] {exercise}|{placed}|{needed}|{date}|{days}|{group}|{afterGroup}`;
+  const fmt = (d: string) => `D(${d})`;
+  it('formats each warning shape from its structured fields', () => {
+    expect(formatDraftWarning({ kind: 'outsideBlock', sunday: SUN, message: 'x' }, t, fmt)).toContain('[plannerWarnOutsideBlockMsg]');
+    expect(formatDraftWarning({ kind: 'outsideBlock', sunday: SUN, message: 'x' }, t, fmt)).toContain(`D(${SUN})`);
+    expect(
+      formatDraftWarning({ kind: 'unmetTarget', rowId: 'r', exercise: 'Hangs', placed: 1, needed: 3, message: 'x' }, t, fmt),
+    ).toBe('[plannerWarnUnmetTargetMsg] Hangs|1|3|{date}|{days}|{group}|{afterGroup}');
+    expect(
+      formatDraftWarning({ kind: 'ruleViolation', rule: 'maxConsecutive', days: 3, date: SUN, message: 'x' }, t, fmt),
+    ).toBe(`[plannerWarnMaxConsecutiveMsg] {exercise}|{placed}|{needed}|D(${SUN})|3|{group}|{afterGroup}`);
+    expect(
+      formatDraftWarning({ kind: 'ruleViolation', rule: 'notDayAfter', group: 'campus', afterGroup: 'endurance', date: SUN, message: 'x' }, t, fmt),
+    ).toBe(`[plannerWarnNotDayAfterMsg] {exercise}|{placed}|{needed}|D(${SUN})|{days}|campus|endurance`);
+  });
+  it('falls back to the English message for an unknown shape', () => {
+    expect(formatDraftWarning({ kind: 'weird', message: 'fallback' } as never, t, fmt)).toBe('fallback');
+  });
+});
+
+describe('sessionForSave', () => {
+  const patch = { ...newSessionForm(SUN), title: 'T' };
+  it('new session is a draft for the current athlete link', () => {
+    expect(sessionForSave(patch, { id: 'a', linkedUid: 'u2' }, null, false)).toEqual({ ...patch, athleteId: 'a', athleteUid: 'u2', status: 'draft' });
+  });
+  it('never falls back to the session uid when the athlete is unlinked', () => {
+    const s = sess('x', SUN, '', { athleteUid: 'old' });
+    const out = sessionForSave(patch, { id: 'a', linkedUid: '' }, s, false);
+    expect(out).toMatchObject({ id: 'x', athleteUid: '' });
+    expect(out).not.toHaveProperty('status');
+  });
+  it('confirm promotes; editing a confirmed session sends no status', () => {
+    expect(sessionForSave(patch, { id: 'a', linkedUid: 'u' }, sess('x', SUN), true).status).toBe('confirmed');
+    expect(sessionForSave(patch, { id: 'a', linkedUid: 'u' }, null, true).status).toBe('confirmed');
+    const c = sess('c', SUN, '', { status: 'confirmed' });
+    expect(sessionForSave(patch, { id: 'a', linkedUid: 'u' }, c, false)).not.toHaveProperty('status');
   });
 });

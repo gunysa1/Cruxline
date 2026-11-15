@@ -4,7 +4,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import type { UiKey } from '../../i18n/translations';
 import { deletePlannedSession, savePlannedSession } from '../../planner/plannerService';
 import type { PlannedSession, PlannerBlock } from '../../planner/types';
-import { formFromSession, formToPatch, newSessionForm, type SessionForm, type SessionFormError } from '../../planner/weekGrid';
+import { formFromSession, formToPatch, newSessionForm, sessionForSave, type SessionForm, type SessionFormError } from '../../planner/weekGrid';
 import type { AthleteProfile, SessionType } from '../../types/climbing';
 import { SESSION_TYPES } from '../../utils/climbing';
 import { Dialog, btn, field, primaryBtn } from './plannerUi';
@@ -62,13 +62,7 @@ export function SessionEditor({ teamId, coachId, athlete, block, session, defaul
     }
     setErrors([]);
     void run(async () => {
-      await savePlannedSession(teamId, coachId, {
-        ...res.patch,
-        id: session?.id,
-        athleteId: athlete.id,
-        athleteUid: athlete.linkedUid || session?.athleteUid || '',
-        ...(confirm ? { status: 'confirmed' as const } : session ? {} : { status: 'draft' as const }),
-      });
+      await savePlannedSession(teamId, coachId, sessionForSave(res.patch, athlete, session, confirm));
     });
   };
 

@@ -1,5 +1,8 @@
 import type { AthleteProfile, SessionType } from '../types/climbing';
+import type { UiKey } from '../i18n/translations';
+import { athleteIdentity } from './blockEdit';
 import { weekDates } from './dates';
+import type { DraftWarning } from './draftWeek';
 import type { AthletePlanning, DayContextItem, PlannedSession, PlannerWeek } from './types';
 
 // ---------------------------------------------------------------------------
@@ -37,7 +40,10 @@ export function draftIdsInWeek(sessions: PlannedSession[], sunday: string): stri
 // ---------------------------------------------------------------------------
 // Week doc
 // ---------------------------------------------------------------------------
-/** The week doc, or an empty one for this athlete, with days aligned to the 7 dates. */
+/**
+ * The week doc, or an empty one for this athlete, with days aligned to the 7 dates.
+ * Reader identity always comes from the athlete's current link, never the stored doc.
+ */
 export function weekOrEmpty(
   week: PlannerWeek | null,
   sunday: string,
@@ -47,9 +53,7 @@ export function weekOrEmpty(
     id: `${athlete.id}_${sunday}`,
     teamId: '',
     coachId: '',
-    athleteId: athlete.id,
-    athleteUid: athlete.linkedUid || '',
-    assignedUids: athlete.linkedUid ? [athlete.linkedUid] : [],
+    ...athleteIdentity(athlete),
     startDate: sunday,
     days: [],
     weeklyGoals: '',
@@ -58,6 +62,7 @@ export function weekOrEmpty(
   };
   return {
     ...base,
+    ...athleteIdentity(athlete),
     days: weekDates(sunday).map((date) => {
       const d = base.days.find((x) => x.date === date);
       return { date, isRest: !!d?.isRest, context: d?.context ?? [] };
@@ -169,6 +174,59 @@ export function formToPatch(
       gradeRange: f.gradeRange.trim(),
     },
   };
+}
+
+/**
+ * The savePlannedSession input for an editor save. The uid comes only from the athlete's
+ * current link (never the session's stored uid). `confirm` promotes; otherwise a new
+ * session is a draft and an existing one keeps its status (a confirmed one is never demoted).
+ */
+export function sessionForSave(
+  patch: SessionPatch,
+  athlete: Pick<AthleteProfile, 'id' | 'linkedUid'>,
+  session: Pick<PlannedSession, 'id'> | null,
+  confirm: boolean,
+): SessionPatch & { id?: string; athleteId: string; athleteUid: string; status?: 'draft' | 'confirmed' } {
+  const { athleteId, athleteUid } = athleteIdentity(athlete);
+  return {
+    ...patch,
+    ...(session ? { id: session.id } : {}),
+    athleteId,
+    athleteUid,
+    ...(confirm ? { status: 'confirmed' as const } : session ? {} : { status: 'draft' as const }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Draft warnings
+// ---------------------------------------------------------------------------
+/** Replaces `{name}` with params[name]; unknown placeholders are left as-is. */
+export function fillTemplate(template: string, params: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m));
+}
+
+/** Localized text for a draft warning; falls back to its English `message`. */
+export function formatDraftWarning(
+  w: DraftWarning,
+  t: (key: UiKey) => string,
+  formatDate: (iso: string) => string,
+): string {
+  switch (w.kind) {
+    case 'outsideBlock':
+      return fillTemplate(t('plannerWarnOutsideBlockMsg'), { date: formatDate(w.sunday) });
+    case 'unmetTarget':
+      return fillTemplate(t('plannerWarnUnmetTargetMsg'), { exercise: w.exercise, placed: w.placed, needed: w.needed });
+    case 'ruleViolation':
+      if (w.rule === 'maxConsecutive') {
+        return fillTemplate(t('plannerWarnMaxConsecutiveMsg'), { days: w.days, date: formatDate(w.date) });
+      }
+      if (w.rule === 'notDayAfter') {
+        return fillTemplate(t('plannerWarnNotDayAfterMsg'), { group: w.group, afterGroup: w.afterGroup, date: formatDate(w.date) });
+      }
+      return (w as { message: string }).message;
+    default:
+      return (w as { message: string }).message;
+  }
 }
 
 // ---------------------------------------------------------------------------

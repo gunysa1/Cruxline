@@ -6,7 +6,7 @@ import { draftWeek, type DraftWarning } from '../../planner/draftWeek';
 import { confirmDrafts, replaceDrafts, saveWeek } from '../../planner/plannerService';
 import type { DayContextKind, PlannedSession, PlannerWeek, PlannerWeekDay, SyncState } from '../../planner/types';
 import type { PlannerData } from '../../planner/usePlannerData';
-import { draftIdsInWeek, planningOrDefault, sessionsByDate, weekOrEmpty } from '../../planner/weekGrid';
+import { draftIdsInWeek, formatDraftWarning, planningOrDefault, sessionsByDate, weekOrEmpty } from '../../planner/weekGrid';
 import type { AthleteProfile } from '../../types/climbing';
 import { todayIso } from '../../utils/climbing';
 import { CONTEXT_KIND_KEY, DayEditor } from './DayEditor';
@@ -155,7 +155,7 @@ export function WeekGrid({ teamId, coachId, athlete, sunday, data }: WeekGridPro
                 <ul className="space-y-0.5 text-xs text-amber-900">
                   {shownWarnings.map((w, i) => (
                     <li key={i}>
-                      <span className="font-medium">{t(WARNING_KEY[w.kind])}:</span> <span dir="auto">{w.message}</span>
+                      <span className="font-medium">{t(WARNING_KEY[w.kind])}:</span> <span dir="auto">{formatDraftWarning(w, t, formatShort)}</span>
                     </li>
                   ))}
                 </ul>

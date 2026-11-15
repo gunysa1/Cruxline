@@ -42,6 +42,7 @@ describe('draftWeek', () => {
     const r = run([row('r1', 'endurance', 2)], [slot(1)], [], { sunday: '2026-12-20' });
     expect(r.sessions).toEqual([]);
     expect(r.warnings.map((w) => w.kind)).toEqual(['outsideBlock']);
+    expect(r.warnings[0]).toMatchObject({ kind: 'outsideBlock', sunday: '2026-12-20' });
   });
   it('null block does not throw', () => {
     const r = draftWeek({ block: null, week: null, sunday: SUN, planning: planning([slot(1)]), confirmed: [] });
@@ -92,7 +93,7 @@ describe('draftWeek', () => {
     const r = run([row('r1', 'a', 3)], [slot(1)]);
     expect(r.sessions).toHaveLength(1);
     const w = r.warnings.find((x) => x.kind === 'unmetTarget');
-    expect(w?.rowId).toBe('r1');
+    expect(w).toMatchObject({ kind: 'unmetTarget', rowId: 'r1', exercise: 'Ex r1', placed: 1, needed: 3 });
     expect(w?.message).toContain('Ex r1');
   });
   it('rest day gets nothing', () => {
@@ -123,6 +124,18 @@ describe('draftWeek', () => {
   it('flags ruleViolation caused by confirmed sessions', () => {
     const conf = (date: string) => ({ date, status: 'confirmed', rowIds: [], sessionType: 'Strength' }) as unknown as PlannedSession;
     const r = run([], [], [{ type: 'maxConsecutive', days: 2 }], { confirmed: [conf(dates[0]), conf(dates[1]), conf(dates[2])] });
-    expect(r.warnings.some((w) => w.kind === 'ruleViolation')).toBe(true);
+    expect(r.warnings.filter((w) => w.kind === 'ruleViolation')).toEqual([
+      expect.objectContaining({ kind: 'ruleViolation', rule: 'maxConsecutive', days: 2, date: dates[0] }),
+    ]);
+  });
+  it('flags a notDayAfter violation with its groups and date', () => {
+    const conf = (date: string, sessionType: string) =>
+      ({ date, status: 'confirmed', rowIds: [], sessionType }) as unknown as PlannedSession;
+    const r = run([], [], [{ type: 'notDayAfter', group: 'Strength', afterGroup: 'Endurance' }], {
+      confirmed: [conf(dates[0], 'Endurance'), conf(dates[1], 'Strength')],
+    });
+    expect(r.warnings).toEqual([
+      expect.objectContaining({ kind: 'ruleViolation', rule: 'notDayAfter', group: 'Strength', afterGroup: 'Endurance', date: dates[1] }),
+    ]);
   });
 });

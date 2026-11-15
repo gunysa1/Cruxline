@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { newEmptyBlock, newRow, resizeBlockWeeks, groupRowsByCategory, currentWeekIndex, MAX_BLOCK_WEEKS, savedBlockIdFromKey } from './blockEdit';
+import { athleteIdentity, blockForSave, newEmptyBlock, newRow, resizeBlockWeeks, groupRowsByCategory, currentWeekIndex, MAX_BLOCK_WEEKS, savedBlockIdFromKey } from './blockEdit';
 import type { PlannerBlock } from './types';
 
 const base = (): PlannerBlock => ({
@@ -56,5 +56,15 @@ describe('blockEdit', () => {
     expect(savedBlockIdFromKey('a1|blk_x')).toBe('blk_x');
     expect(savedBlockIdFromKey('a1|new')).toBeNull();
     expect(savedBlockIdFromKey('')).toBeNull();
+  });
+  it('athleteIdentity follows the current link', () => {
+    expect(athleteIdentity({ id: 'a1', linkedUid: 'u2' })).toEqual({ athleteId: 'a1', athleteUid: 'u2', assignedUids: ['u2'] });
+    expect(athleteIdentity({ id: 'a1', linkedUid: '' })).toEqual({ athleteId: 'a1', athleteUid: '', assignedUids: [] });
+  });
+  it('blockForSave replaces a stale uid with the current link', () => {
+    const b = base();
+    expect(blockForSave(b, { id: 'a', linkedUid: 'new' })).toMatchObject({ athleteUid: 'new', assignedUids: ['new'], title: 'x', rows: b.rows });
+    expect(blockForSave(b, { id: 'a', linkedUid: '' })).toMatchObject({ athleteUid: '', assignedUids: [] });
+    expect(b.athleteUid).toBe('u');
   });
 });
