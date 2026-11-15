@@ -40,4 +40,27 @@ describe('resolveRequest', () => {
   it('ignores unrelated sessions', () => {
     expect(resolveRequest(req(), [sess('other')])).toEqual({ kind: 'missing' });
   });
+  it('is dayLevel when the request names no sessions', () => {
+    expect(resolveRequest(req({ sessionIds: [] }), [sess('s1')])).toEqual({ kind: 'dayLevel' });
+  });
+  it('is manual when a partial proposed time leaves end <= start', () => {
+    const s = sess('s1');
+    // proposed start 21:00 with the session's 20:00 end
+    expect(resolveRequest(req({ proposedStartTime: '21:00' }), [s])).toEqual({ kind: 'manual', sessions: [s] });
+    // proposed end 17:00 with the session's 18:00 start
+    expect(resolveRequest(req({ proposedEndTime: '17:00' }), [s])).toEqual({ kind: 'manual', sessions: [s] });
+  });
+  it('stays oneClick when a partial proposed time still fits', () => {
+    const r = resolveRequest(req({ proposedStartTime: '19:00' }), [sess('s1')]);
+    expect(r).toMatchObject({ kind: 'oneClick', patch: { startTime: '19:00', endTime: '20:00' } });
+  });
+  it("ignores another athlete's sessions (missing when all ids are foreign)", () => {
+    const foreign = sess('s1', { athleteId: 'other' });
+    expect(resolveRequest(req(), [foreign])).toEqual({ kind: 'missing' });
+  });
+  it("drops foreign sessions from a mixed request", () => {
+    const own = sess('s1');
+    const foreign = sess('s2', { athleteId: 'other' });
+    expect(resolveRequest(req({ sessionIds: ['s1', 's2'] }), [own, foreign])).toEqual({ kind: 'manual', sessions: [own] });
+  });
 });

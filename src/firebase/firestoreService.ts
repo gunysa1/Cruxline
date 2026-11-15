@@ -37,6 +37,7 @@ import {
 } from '../types/climbing';
 import { createId, daysAgoIso, generateInviteCode, todayIso } from '../utils/climbing';
 import { db, handleFirestoreError, OperationType } from './config';
+import { buildTrainingSessionWrite, type SaveTrainingSessionParams } from './trainingSessionPayload';
 
 function clampString(val: string, maxLen: number): string {
   return val.trim().slice(0, maxLen);
@@ -377,130 +378,16 @@ export async function updateTeamSettings(
   }
 }
 
-export async function saveTrainingSession(params: {
-  existingSession?: TrainingSession;
-  teamId: string;
-  coachId: string;
-  athleteId: string;
-  athleteUid: string;
-  authorUid: string;
-  actorRole: 'coach' | 'athlete';
-  date: string;
-  sessionType: SessionType;
-  durationMinutes: number;
-  rpe: number;
-  maxGradeIndex: number;
-  problemsAttempted: number;
-  problemsSent: number;
-  readinessScore: number;
-  exercisesOrRoutes: ExerciseOrRouteItem[];
-  coachComments: string;
-  athleteFeedback: string;
-}): Promise<string> {
-  const safeDuration = Math.round(
-    clampNum(params.durationMinutes, SCHEMA_LIMITS.MIN_DURATION, SCHEMA_LIMITS.MAX_DURATION)
-  );
-  const safeRpe = Math.round(clampNum(params.rpe, SCHEMA_LIMITS.MIN_RPE, SCHEMA_LIMITS.MAX_RPE));
-  const safeLoad = Math.round(clampNum(safeDuration * safeRpe, 1, 3600));
-  const safeMaxGrade = Math.round(clampNum(params.maxGradeIndex, 0, 17));
-  const safeAttempted = Math.round(clampNum(params.problemsAttempted, 0, 250));
-  const safeSent = Math.round(clampNum(params.problemsSent, 0, 250));
-  const safeReadiness = Math.round(clampNum(params.readinessScore, 1, 5));
-  const safeExercises = params.exercisesOrRoutes.slice(0, SCHEMA_LIMITS.MAX_EXERCISES).map((item) => ({
-    id: clampString(item.id, 64) || createId('ex'),
-    name: clampString(item.name, 100) || 'Climb / Exercise',
-    gradeIndex:
-      item.gradeIndex === null || item.gradeIndex === undefined
-        ? null
-        : Math.round(clampNum(item.gradeIndex, 0, 17)),
-    setsReps: clampString(item.setsReps || '', 40),
-    attempts: Math.round(clampNum(item.attempts, 0, 50)),
-    sent: Boolean(item.sent),
-  }));
-  const safeCoachComments = clampString(params.coachComments, SCHEMA_LIMITS.MAX_SESSION_COMMENT_LEN);
-  const safeAthleteFeedback = clampString(params.athleteFeedback, SCHEMA_LIMITS.MAX_SESSION_COMMENT_LEN);
-
-  if (params.existingSession) {
-    const sid = params.existingSession.id;
-    const path = `teams/${params.teamId}/sessions/${sid}`;
-    const isCoach = params.actorRole === 'coach';
-    const isAuthor = params.existingSession.authorUid === params.authorUid;
-
-    let payload: Record<string, unknown>;
-    if (isCoach) {
-      payload = {
-        athleteUid: params.athleteUid,
-        date: params.date,
-        sessionType: params.sessionType,
-        durationMinutes: safeDuration,
-        rpe: safeRpe,
-        load: safeLoad,
-        maxGradeIndex: safeMaxGrade,
-        problemsAttempted: safeAttempted,
-        problemsSent: safeSent,
-        readinessScore: safeReadiness,
-        exercisesOrRoutes: safeExercises,
-        coachComments: safeCoachComments,
-        updatedAt: serverTimestamp(),
-      };
-    } else if (isAuthor) {
-      payload = {
-        date: params.date,
-        sessionType: params.sessionType,
-        durationMinutes: safeDuration,
-        rpe: safeRpe,
-        load: safeLoad,
-        maxGradeIndex: safeMaxGrade,
-        problemsAttempted: safeAttempted,
-        problemsSent: safeSent,
-        readinessScore: safeReadiness,
-        exercisesOrRoutes: safeExercises,
-        athleteFeedback: safeAthleteFeedback,
-        updatedAt: serverTimestamp(),
-      };
-    } else {
-      payload = {
-        athleteFeedback: safeAthleteFeedback,
-        updatedAt: serverTimestamp(),
-      };
-    }
-
-    try {
-      await updateDoc(doc(db, 'teams', params.teamId, 'sessions', sid), payload);
-      return sid;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
-    }
-  } else {
-    const sid = createId('ses');
-    const path = `teams/${params.teamId}/sessions/${sid}`;
-    try {
-      await setDoc(doc(db, 'teams', params.teamId, 'sessions', sid), {
-        id: sid,
-        teamId: params.teamId,
-        coachId: params.coachId,
-        athleteId: params.athleteId,
-        athleteUid: params.athleteUid,
-        authorUid: params.authorUid,
-        date: params.date,
-        sessionType: params.sessionType,
-        durationMinutes: safeDuration,
-        rpe: safeRpe,
-        load: safeLoad,
-        maxGradeIndex: safeMaxGrade,
-        problemsAttempted: safeAttempted,
-        problemsSent: safeSent,
-        readinessScore: safeReadiness,
-        exercisesOrRoutes: safeExercises,
-        coachComments: params.actorRole === 'coach' ? safeCoachComments : '',
-        athleteFeedback: safeAthleteFeedback,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      return sid;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
-    }
+export async function saveTrainingSession(params: SaveTrainingSessionParams): Promise<string> {
+  const write = buildTrainingSessionWrite(params);
+  const path = `teams/${params.teamId}/sessions/${write.id}`;
+  const ref = doc(db, 'teams', params.teamId, 'sessions', write.id);
+  try {
+    if (write.mode === 'update') await updateDoc(ref, write.payload);
+    else await setDoc(ref, write.payload);
+    return write.id;
+  } catch (error) {
+    handleFirestoreError(error, write.mode === 'update' ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 

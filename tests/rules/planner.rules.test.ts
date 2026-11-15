@@ -14,6 +14,9 @@ import {
   where,
 } from 'firebase/firestore';
 import * as svc from '../../src/planner/plannerService';
+import { buildTrainingSessionWrite } from '../../src/firebase/trainingSessionPayload';
+import { buildPlannedLog } from '../../src/planner/athleteWeek';
+import type { TrainingSession } from '../../src/types/climbing';
 import type { PlannedSession } from '../../src/planner/types';
 import { A1, A2, ATH1, ATH2, COACH, TEAM, createEnv, dbAs, seedDocs, seedTeam } from './setup';
 
@@ -292,6 +295,15 @@ describe('plannedSessions reads', () => {
     await assertFails(updateDoc(doc(ath1(), p('plannedSessions', 'ps1')), { prescription: 'rest', updatedAt: serverTimestamp() }));
   });
 
+  it("coach cannot move a session to another athlete (athleteId frozen)", async () => {
+    await assertFails(updateDoc(doc(coach(), p('plannedSessions', 'ps1')), { athleteId: A2, athleteUid: ATH2, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(coach(), p('plannedSessions', 'ps1')), { athleteId: A2, updatedAt: serverTimestamp() }));
+  });
+
+  it('coach can change only athleteUid (re-link)', async () => {
+    await assertSucceeds(updateDoc(doc(coach(), p('plannedSessions', 'ps1')), { athleteUid: 'newUid', updatedAt: serverTimestamp() }));
+  });
+
   it('rejects invalid session status / sync shape', async () => {
     await assertFails(setDoc(doc(coach(), p('plannedSessions', 'ps9')), { ...sessionData('ps9', 'bogus'), ...stamps() }));
     await assertFails(
@@ -479,6 +491,28 @@ describe('sessions.plannedSessionId', () => {
   it('plannedSessionId stays optional', async () => {
     const { plannedSessionId: _omit, ...rest } = trainingLog('log2');
     await assertSucceeds(setDoc(doc(ath1(), p('sessions', 'log2')), { ...rest, ...stamps() }));
+  });
+
+  it('the real saveTrainingSession payload (athlete, plannedSessionId) passes create and edit', async () => {
+    const planned = { ...sessionData('ps1'), ...seeded() } as unknown as PlannedSession;
+    const athlete = { id: A1, coachId: COACH, linkedUid: ATH1 };
+    const built = buildPlannedLog({ teamId: TEAM, athlete, uid: ATH1, session: planned, day: null, rpe: 7, minutes: '' });
+    if (!built.ok) throw new Error('expected params');
+    const created = buildTrainingSessionWrite(built.params);
+    expect(created.mode).toBe('create');
+    await assertSucceeds(setDoc(doc(ath1(), p('sessions', created.id)), created.payload));
+    const stored = (await getDoc(doc(coach(), p('sessions', created.id)))).data() as TrainingSession;
+    expect(stored).toMatchObject({ plannedSessionId: 'ps1', durationMinutes: 120, rpe: 7, load: 840, readinessScore: 3 });
+
+    const edit = buildPlannedLog({ teamId: TEAM, athlete, uid: ATH1, session: planned, day: null, rpe: 5, minutes: '', existing: stored });
+    if (!edit.ok) throw new Error('expected params');
+    const updated = buildTrainingSessionWrite(edit.params);
+    expect(updated.mode).toBe('update');
+    await assertSucceeds(updateDoc(doc(ath1(), p('sessions', created.id)), updated.payload));
+    expect((await getDoc(doc(coach(), p('sessions', created.id)))).data()).toMatchObject({ plannedSessionId: 'ps1', rpe: 5, load: 600 });
+
+    // plannedSessionId is frozen after create.
+    await assertFails(updateDoc(doc(ath1(), p('sessions', created.id)), { plannedSessionId: 'ps9', updatedAt: serverTimestamp() }));
   });
 
   it('plannedSessionId must be a string <= 128', async () => {

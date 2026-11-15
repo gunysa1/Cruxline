@@ -54,6 +54,7 @@ export function Sidebar({
           { id: 'plans', label: t('navPlansCoach'), icon: CalendarRange },
         ]
       : [
+          { id: 'planner', label: t('athWeekTitle'), icon: CalendarDays },
           { id: 'plans', label: t('navPlansAthlete'), icon: CalendarRange },
           { id: 'progress', label: t('navProgressAthlete'), icon: BarChart3 },
           { id: 'sessions', label: t('navSessions'), icon: ClipboardList },

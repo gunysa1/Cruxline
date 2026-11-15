@@ -112,6 +112,8 @@ export interface TrainingSession {
   exercisesOrRoutes: ExerciseOrRouteItem[];
   coachComments: string;
   athleteFeedback: string;
+  /** Set when the log answers "How did it go?" for a planned session; frozen after create. */
+  plannedSessionId?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

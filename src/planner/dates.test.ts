@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { weekStart, addDays, weekDates, blockWeekIndex } from './dates';
+import { weekStart, addDays, weekDates, blockWeekIndex, durationFromTimes } from './dates';
 
 describe('planner dates', () => {
   it('weekStart returns the Sunday on or before', () => {
@@ -25,5 +25,22 @@ describe('planner dates', () => {
     expect(blockWeekIndex(b, '2026-11-22')).toBe(3);
     expect(blockWeekIndex(b, '2026-11-29')).toBeNull();
     expect(blockWeekIndex(b, '2026-10-25')).toBeNull();
+  });
+});
+
+describe('durationFromTimes', () => {
+  it('returns minutes between start and end', () => {
+    expect(durationFromTimes('08:00', '10:00')).toBe(120);
+    expect(durationFromTimes('17:15', '18:00')).toBe(45);
+  });
+  it('is null when a time is missing or invalid', () => {
+    expect(durationFromTimes('', '')).toBeNull();
+    expect(durationFromTimes('08:00', '')).toBeNull();
+    expect(durationFromTimes('', '10:00')).toBeNull();
+    expect(durationFromTimes('8am', '10:00')).toBeNull();
+  });
+  it('is null when end is not after start', () => {
+    expect(durationFromTimes('10:00', '10:00')).toBeNull();
+    expect(durationFromTimes('10:00', '08:00')).toBeNull();
   });
 });

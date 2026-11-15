@@ -39,3 +39,14 @@ export function blockWeekIndex(
   const idx = diff / 7;
   return idx < block.weekCount ? idx : null;
 }
+
+const HHMM = /^([01][0-9]|2[0-3]):([0-5][0-9])$/;
+
+/** Minutes from `start` to `end` (HH:MM), or null if either is missing/invalid or end ≤ start. */
+export function durationFromTimes(start: string, end: string): number | null {
+  const a = HHMM.exec(start);
+  const b = HHMM.exec(end);
+  if (!a || !b) return null;
+  const mins = Number(b[1]) * 60 + Number(b[2]) - (Number(a[1]) * 60 + Number(a[2]));
+  return mins > 0 ? mins : null;
+}

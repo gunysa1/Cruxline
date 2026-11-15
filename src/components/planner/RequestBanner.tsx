@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import { useLanguage } from '../../context/LanguageContext';
 import { decideChangeRequest, getPlannerDb, savePlannedSession } from '../../planner/plannerService';
-import { resolveRequest } from '../../planner/requests';
+import { belongsToRequester, resolveRequest } from '../../planner/requests';
 import { athleteIdentity } from '../../planner/blockEdit';
 import type { ChangeRequest, PlannedSession, PlannerBlock } from '../../planner/types';
 import type { AthleteProfile } from '../../types/climbing';
@@ -27,11 +27,14 @@ export function RequestBanner({ teamId, coachId, athlete, block, requests, sessi
   const [fetched, setFetched] = useState<Record<string, PlannedSession | null>>({});
   const [busyId, setBusyId] = useState('');
   const [failed, setFailed] = useState(false);
-  const [rejecting, setRejecting] = useState<{ id: string; reply: string } | null>(null);
+  /** Reply box open for a request: rejecting, or approving a day-level request. */
+  const [replying, setReplying] = useState<{ id: string; reply: string; decision: 'approved' | 'rejected' } | null>(null);
   const [editing, setEditing] = useState<{ req: ChangeRequest; session: PlannedSession } | null>(null);
 
   // Requests may refer to sessions outside the loaded window: fetch those by id.
-  const known = new Set(sessions.map((s) => s.id));
+  // Only this athlete's sessions can be acted on (a request may name foreign ids).
+  const own = sessions.filter((s) => s.athleteId === athlete.id);
+  const known = new Set(own.map((s) => s.id));
   const unknownIds = [...new Set(pending.flatMap((r) => r.sessionIds))].filter((id) => !known.has(id) && !(id in fetched));
   const unknownKey = unknownIds.join(',');
   useEffect(() => {
@@ -44,7 +47,8 @@ export function RequestBanner({ teamId, coachId, athlete, block, requests, sessi
           ids.map(async (id) => {
             try {
               const snap = await getDoc(doc(db, 'teams', teamId, 'plannedSessions', id));
-              return [id, snap.exists() ? (snap.data() as PlannedSession) : null] as const;
+              const s = snap.exists() ? (snap.data() as PlannedSession) : null;
+              return [id, s && s.athleteId === athlete.id ? s : null] as const;
             } catch {
               return [id, null] as const;
             }
@@ -58,11 +62,11 @@ export function RequestBanner({ teamId, coachId, athlete, block, requests, sessi
     return () => {
       cancelled = true;
     };
-  }, [unknownKey, teamId]);
+  }, [unknownKey, teamId, athlete.id]);
 
   if (pending.length === 0) return null;
 
-  const pool = [...sessions, ...Object.values(fetched).filter((s): s is PlannedSession => !!s)];
+  const pool = [...own, ...Object.values(fetched).filter((s): s is PlannedSession => !!s && s.athleteId === athlete.id)];
   const loadingFor = (r: ChangeRequest) => r.sessionIds.some((id) => !known.has(id) && !(id in fetched));
 
   const run = async (id: string, fn: () => Promise<void>) => {
@@ -81,23 +85,30 @@ export function RequestBanner({ teamId, coachId, athlete, block, requests, sessi
   const approve = (req: ChangeRequest) => {
     const res = resolveRequest(req, pool);
     if (res.kind === 'missing') return;
+    if (res.kind === 'dayLevel') {
+      setReplying({ id: req.id, reply: '', decision: 'approved' });
+      return;
+    }
     if (res.kind === 'manual') {
       setEditing({ req, session: res.sessions[0] });
       return;
     }
+    // Never move a session to another athlete: identity is the session's own athlete.
+    if (!belongsToRequester(req, res.session) || res.session.athleteId !== athlete.id) return;
     void run(req.id, async () => {
       const { athleteId, athleteUid } = athleteIdentity(athlete);
-      await savePlannedSession(teamId, coachId, { id: res.session.id, athleteId, athleteUid, ...res.patch });
+      const { date, startTime, endTime } = res.patch;
+      await savePlannedSession(teamId, coachId, { id: res.session.id, athleteId, athleteUid, date, startTime, endTime });
       await decideChangeRequest(teamId, req.id, 'approved', '');
     });
   };
 
-  const reject = () => {
-    if (!rejecting) return;
-    const { id, reply } = rejecting;
+  const decide = () => {
+    if (!replying) return;
+    const { id, reply, decision } = replying;
     void run(id, async () => {
-      await decideChangeRequest(teamId, id, 'rejected', reply.trim());
-      setRejecting(null);
+      await decideChangeRequest(teamId, id, decision, reply.trim());
+      setReplying(null);
     });
   };
 
@@ -117,19 +128,22 @@ export function RequestBanner({ teamId, coachId, athlete, block, requests, sessi
             {proposed && <div className="text-xs text-slate-700">{fillTemplate(t('reqProposes'), { when: proposed })}</div>}
             {!checking && res.kind === 'missing' && <div className="text-xs text-red-600">{t('reqSessionMissing')}</div>}
             {!checking && res.kind === 'manual' && <div className="text-xs text-slate-500">{t('reqManualHint')}</div>}
-            {rejecting?.id === r.id ? (
+            {res.kind === 'dayLevel' && <div className="text-xs text-slate-500">{t('reqDayLevelHint')}</div>}
+            {replying?.id === r.id ? (
               <div className="space-y-2">
                 <input
                   className={field}
-                  value={rejecting.reply}
+                  value={replying.reply}
                   maxLength={1000}
                   placeholder={t('reqReplyPlaceholder')}
                   aria-label={t('reqReplyPlaceholder')}
-                  onChange={(e) => setRejecting({ id: r.id, reply: e.target.value })}
+                  onChange={(e) => setReplying({ ...replying, reply: e.target.value })}
                 />
                 <div className="flex gap-2">
-                  <button type="button" className={primaryBtn} disabled={busyId === r.id} onClick={reject}>{t('reqConfirmReject')}</button>
-                  <button type="button" className={btn} onClick={() => setRejecting(null)}>{t('plannerCancel')}</button>
+                  <button type="button" className={primaryBtn} disabled={busyId === r.id} onClick={decide}>
+                    {replying.decision === 'approved' ? t('reqConfirmApprove') : t('reqConfirmReject')}
+                  </button>
+                  <button type="button" className={btn} onClick={() => setReplying(null)}>{t('plannerCancel')}</button>
                 </div>
               </div>
             ) : (
@@ -142,7 +156,7 @@ export function RequestBanner({ teamId, coachId, athlete, block, requests, sessi
                 >
                   {t('reqApprove')}
                 </button>
-                <button type="button" className={btn} disabled={busyId === r.id} onClick={() => setRejecting({ id: r.id, reply: '' })}>
+                <button type="button" className={btn} disabled={busyId === r.id} onClick={() => setReplying({ id: r.id, reply: '', decision: 'rejected' })}>
                   {t('reqReject')}
                 </button>
               </div>

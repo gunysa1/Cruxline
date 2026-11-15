@@ -1511,7 +1511,10 @@ service cloud.firestore {
         allow create: if isPlannerCoachCreate(teamId, plannedSessionId) &&
           isValidPlannedSession(incoming());
 
+        // athleteId is frozen: a session can never be moved to another athlete.
+        // athleteUid may change (re-linking the athlete's account).
         allow update: if isPlannerCoachUpdate(teamId, plannedSessionId) &&
+          incoming().athleteId == existing().athleteId &&
           isValidPlannedSession(incoming());
 
         allow delete: if isPlannerCoachDelete(teamId, plannedSessionId);
