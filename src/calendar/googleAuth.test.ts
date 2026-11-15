@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CALENDAR_SCOPE,
   getAccessToken,
+  invalidateToken,
+  preloadGis,
   isCalendarConfigured,
   resetTokenCache,
   setGisLoader,
@@ -12,6 +14,9 @@ type Cfg = { prompt: string; callback: (r: any) => void; error_callback: (e: any
 let requests: string[];
 let mode: 'ok' | 'fail';
 let n: number;
+let hang: boolean;
+let granted: boolean;
+let loads: number;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -19,15 +24,22 @@ beforeEach(() => {
   requests = [];
   mode = 'ok';
   n = 0;
+  hang = false;
+  granted = true;
+  loads = 0;
   resetTokenCache();
   vi.stubEnv('VITE_GOOGLE_OAUTH_CLIENT_ID', 'client-id');
-  setGisLoader(async () => ({
+  setGisLoader(async () => {
+    loads++;
+    return {
     accounts: {
       oauth2: {
+        hasGrantedAllScopes: () => granted,
         initTokenClient: (cfg: { scope: string; client_id: string; callback: any; error_callback: any }) => ({
           requestAccessToken: (o: { prompt: string }) => {
             requests.push(o.prompt);
-            if (mode === 'ok' || o.prompt === 'consent') {
+            if (hang) return;
+            if (mode === 'ok') {
               cfg.callback({ access_token: `tok${++n}`, expires_in: 3600 });
             } else {
               cfg.error_callback({ type: 'popup_closed' });
@@ -36,7 +48,8 @@ beforeEach(() => {
         }),
       },
     },
-  }));
+  };
+  });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -68,21 +81,57 @@ describe('googleAuth', () => {
     await expect(getAccessToken({ interactive: false })).rejects.toThrow();
     expect(requests).toEqual(['none']);
   });
-  it('interactive falls back to consent after silent failure', async () => {
-    mode = 'fail';
-    expect(await getAccessToken({ interactive: true })).toBe('tok1');
-    expect(requests).toEqual(['none', 'consent']);
-  });
   it('rejects when not configured', async () => {
     vi.stubEnv('VITE_GOOGLE_OAUTH_CLIENT_ID', '');
     await expect(getAccessToken({ interactive: true })).rejects.toThrow(/not configured/);
   });
-  it('shares one in-flight request', async () => {
+  it('interactive issues exactly one prompt-empty request, synchronously, after preload', async () => {
+    await preloadGis();
+    const before = loads;
+    const p = getAccessToken({ interactive: true });
+    expect(requests).toEqual(['']);
+    expect(await p).toBe('tok1');
+    expect(loads).toBe(before);
+  });
+  it('interactive rejects without a request when GIS is not preloaded', async () => {
+    await expect(getAccessToken({ interactive: true })).rejects.toThrow(/loading/);
+    expect(requests).toEqual([]);
+  });
+  it('dedupes silent calls', async () => {
     const [a, b] = await Promise.all([
       getAccessToken({ interactive: false }),
       getAccessToken({ interactive: false }),
     ]);
     expect(a).toBe(b);
     expect(requests).toHaveLength(1);
+  });
+  it('interactive is not captured by a pending silent request', async () => {
+    await preloadGis();
+    hang = true;
+    const silent = getAccessToken({ interactive: false });
+    silent.catch(() => undefined);
+    await Promise.resolve();
+    hang = false;
+    const p = getAccessToken({ interactive: true });
+    expect(await p).toBe('tok1');
+    expect(requests).toEqual(['none', '']);
+  });
+  it('times out a never-answered request and lets later calls proceed', async () => {
+    hang = true;
+    const p = getAccessToken({ interactive: false });
+    const assertion = expect(p).rejects.toThrow(/timed out/);
+    await vi.advanceTimersByTimeAsync(15_001);
+    await assertion;
+    hang = false;
+    expect(await getAccessToken({ interactive: false })).toBe('tok1');
+  });
+  it('invalidateToken clears the cache', async () => {
+    await getAccessToken({ interactive: false });
+    invalidateToken();
+    expect(await getAccessToken({ interactive: false })).toBe('tok2');
+  });
+  it('rejects when the calendar scope was not granted', async () => {
+    granted = false;
+    await expect(getAccessToken({ interactive: false })).rejects.toThrow(/permission not granted/);
   });
 });
