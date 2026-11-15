@@ -26,9 +26,11 @@ interface SessionEditorProps {
   session: PlannedSession | null;
   defaultDate: string;
   onClose: () => void;
+  /** Called after a successful save/confirm (not on delete or cancel). */
+  onSaved?: () => void | Promise<void>;
 }
 
-export function SessionEditor({ teamId, coachId, athlete, block, session, defaultDate, onClose }: SessionEditorProps) {
+export function SessionEditor({ teamId, coachId, athlete, block, session, defaultDate, onClose, onSaved }: SessionEditorProps) {
   const { t, tSessionType } = useLanguage();
   const [form, setForm] = useState<SessionForm>(() => (session ? formFromSession(session) : newSessionForm(defaultDate)));
   const [errors, setErrors] = useState<SessionFormError[]>([]);
@@ -63,6 +65,7 @@ export function SessionEditor({ teamId, coachId, athlete, block, session, defaul
     setErrors([]);
     void run(async () => {
       await savePlannedSession(teamId, coachId, sessionForSave(res.patch, athlete, session, confirm));
+      await onSaved?.();
     });
   };
 

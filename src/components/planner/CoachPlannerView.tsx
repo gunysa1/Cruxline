@@ -8,9 +8,12 @@ import { addDays, weekStart } from '../../planner/dates';
 import { copyBlock, deleteBlock, getPlannerDb, saveBlock } from '../../planner/plannerService';
 import type { PlannerBlock } from '../../planner/types';
 import { usePlannerData } from '../../planner/usePlannerData';
+import { usePendingRequestCounts } from '../../planner/usePendingRequests';
+import { fillTemplate } from '../../planner/weekGrid';
 import { todayIso } from '../../utils/climbing';
 import { BlockTable } from './BlockTable';
 import { PlanningProfileEditor } from './PlanningProfileEditor';
+import { RequestBanner } from './RequestBanner';
 import { WeekGrid } from './WeekGrid';
 import { planningOrDefault } from '../../planner/weekGrid';
 import { btn } from './plannerUi';
@@ -37,6 +40,7 @@ export function CoachPlannerView() {
 
   const effectiveAthleteId = athleteId || athletes[0]?.id || '';
   const athlete = athletes.find((a) => a.id === effectiveAthleteId) ?? null;
+  const pendingCounts = usePendingRequestCounts(teamId, true);
   const data = usePlannerData(effectiveAthleteId || null, sunday);
 
   // Live block unless the coach has a draft for this athlete (new, or edited).
@@ -114,7 +118,9 @@ export function CoachPlannerView() {
             onChange={(e) => pickAthlete(e.target.value)}
           >
             {athletes.map((a) => (
-              <option key={a.id} value={a.id}>{a.name}</option>
+              <option key={a.id} value={a.id}>
+                {a.name}{pendingCounts[a.id] ? ` (${fillTemplate(t('reqPending'), { n: pendingCounts[a.id] })})` : ''}
+              </option>
             ))}
           </select>
         </label>
@@ -181,8 +187,16 @@ export function CoachPlannerView() {
         </div>
       )}
 
-      {/* SLOT (Task 9): <RequestBanner /> -- athlete change requests for this week */}
-      <div data-slot="request-banner" hidden>{t('plannerSlotRequests')}</div>
+      {athlete && teamId && (
+        <RequestBanner
+          teamId={teamId}
+          coachId={coachId}
+          athlete={athlete}
+          block={data.block}
+          requests={data.requests}
+          sessions={data.sessions}
+        />
+      )}
 
       {athlete && teamId && (
         <WeekGrid teamId={teamId} coachId={coachId} athlete={athlete} sunday={sunday} data={data} />
