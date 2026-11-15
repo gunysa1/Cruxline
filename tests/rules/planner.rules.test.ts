@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import {
   collection,
@@ -13,6 +13,8 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import * as svc from '../../src/planner/plannerService';
+import type { PlannedSession } from '../../src/planner/types';
 import { A1, A2, ATH1, ATH2, COACH, TEAM, createEnv, dbAs, seedDocs, seedTeam } from './setup';
 
 let env: RulesTestEnvironment;
@@ -482,5 +484,150 @@ describe('sessions.plannedSessionId', () => {
   it('plannedSessionId must be a string <= 128', async () => {
     await assertFails(setDoc(doc(ath1(), p('sessions', 'log3')), { ...trainingLog('log3'), plannedSessionId: 'x'.repeat(129), ...stamps() }));
     await assertFails(setDoc(doc(ath1(), p('sessions', 'log3')), { ...trainingLog('log3'), plannedSessionId: 5, ...stamps() }));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// plannerService against the emulator (payloads must pass the rules)
+// ---------------------------------------------------------------------------
+describe('plannerService', () => {
+  const SUN = '2026-11-15';
+  const getData = async (path: string) => (await getDoc(doc(coach(), path))).data();
+  const draft = (date: string) => ({
+    date,
+    startTime: '17:00',
+    endTime: '19:00',
+    place: 'Gym',
+    title: 'Fingers',
+    sessionType: 'Strength' as const,
+    rowIds: ['r1'],
+    prescription: 'Max hangs',
+  });
+
+  describe('as coach', () => {
+    beforeEach(() => svc.setPlannerDb(coach()));
+
+    it('saveBlock creates then updates (createdAt preserved)', async () => {
+      const b = blockData();
+      const { id: _id, teamId: _t, coachId: _c, ...input } = b;
+      const id = await svc.saveBlock(TEAM, COACH, input as never);
+      const first = await getData(p('plannerBlocks', id));
+      expect(first?.weekLabels).toHaveLength(4);
+      await svc.saveBlock(TEAM, COACH, { ...(input as object), id, title: 'Renamed' } as never);
+      const second = await getData(p('plannerBlocks', id));
+      expect(second?.title).toBe('Renamed');
+      expect(second?.createdAt.isEqual(first?.createdAt)).toBe(true);
+    });
+
+    it('copyBlock writes a valid block for another athlete', async () => {
+      const src = { ...blockData(), createdAt: undefined } as never;
+      const id = await svc.copyBlock(TEAM, COACH, src, { id: A2, linkedUid: ATH2 } as never, '2026-12-06');
+      const d = await getData(p('plannerBlocks', id));
+      expect(d?.athleteId).toBe(A2);
+      expect(d?.assignedUids).toEqual([ATH2]);
+    });
+
+    it('savePlannedSession: confirmed -> pending; synced edit re-pends; untouched stays synced', async () => {
+      const id = await svc.savePlannedSession(TEAM, COACH, { athleteId: A1, athleteUid: ATH1, date: '2026-11-17', status: 'confirmed', title: 'T' });
+      expect((await getData(p('plannedSessions', id)))?.sync.state).toBe('pending');
+      await updateDoc(doc(coach(), p('plannedSessions', id)), {
+        sync: { state: 'synced', eventId: 'ev1', error: '', syncedHash: 'h' },
+        updatedAt: serverTimestamp(),
+      });
+      await svc.savePlannedSession(TEAM, COACH, { id, athleteId: A1, athleteUid: ATH1, date: '2026-11-17', rowIds: ['r2'] });
+      expect((await getData(p('plannedSessions', id)))?.sync.state).toBe('synced');
+      await svc.savePlannedSession(TEAM, COACH, { id, athleteId: A1, athleteUid: ATH1, date: '2026-11-18' });
+      const after = await getData(p('plannedSessions', id));
+      expect(after?.sync).toMatchObject({ state: 'pending', eventId: 'ev1' });
+    });
+
+    it('deletePlannedSession: draft removes doc; synced leaves tombstone', async () => {
+      const draftId = await svc.savePlannedSession(TEAM, COACH, { athleteId: A1, athleteUid: ATH1, date: '2026-11-17' });
+      const dSnap = (await getDoc(doc(coach(), p('plannedSessions', draftId)))).data() as PlannedSession;
+      await svc.deletePlannedSession(TEAM, dSnap);
+      expect((await getDoc(doc(coach(), p('plannedSessions', draftId)))).exists()).toBe(false);
+
+      await seedDocs(env, {
+        [p('plannedSessions', 'ps9')]: {
+          ...sessionData('ps9'),
+          sync: { state: 'synced', eventId: 'ev9', error: '', syncedHash: 'h' },
+          ...seeded(),
+        },
+      });
+      const sSnap = (await getDoc(doc(coach(), p('plannedSessions', 'ps9')))).data() as PlannedSession;
+      await svc.deletePlannedSession(TEAM, sSnap);
+      const after = await getData(p('plannedSessions', 'ps9'));
+      expect(after?.status).toBe('deleted');
+      expect(after?.sync).toMatchObject({ state: 'pending', eventId: 'ev9' });
+    });
+
+    it('replaceDrafts swaps only the target week drafts; confirmDrafts confirms', async () => {
+      await seedDocs(env, {
+        [p('plannedSessions', 'old1')]: { ...sessionData('old1', 'draft'), date: '2026-11-16', ...seeded() },
+        [p('plannedSessions', 'other')]: { ...sessionData('other', 'draft'), date: '2026-11-24', ...seeded() },
+        [p('plannedSessions', 'conf')]: { ...sessionData('conf', 'confirmed'), date: '2026-11-17', ...seeded() },
+      });
+      await svc.replaceDrafts(TEAM, COACH, A1, SUN, [draft('2026-11-16'), draft('2026-11-18')]);
+      const snap = await getDocs(query(collection(coach(), `teams/${TEAM}/plannedSessions`), where('athleteId', '==', A1)));
+      const rows = snap.docs.map((d) => d.data());
+      expect(rows.find((r) => r.id === 'old1')).toBeUndefined();
+      expect(rows.find((r) => r.id === 'other')).toBeDefined();
+      expect(rows.find((r) => r.id === 'conf')).toBeDefined();
+      const fresh = rows.filter((r) => r.status === 'draft' && r.id !== 'other');
+      expect(fresh).toHaveLength(2);
+      expect(fresh[0].athleteUid).toBe(ATH1);
+      await svc.confirmDrafts(TEAM, fresh.map((r) => r.id));
+      const after = await Promise.all(fresh.map((r) => getData(p('plannedSessions', r.id))));
+      for (const r of after) expect(r).toMatchObject({ status: 'confirmed', sync: { state: 'pending' } });
+    });
+
+    it('saveWeek, savePlanning create then update', async () => {
+      const w = weekData();
+      await svc.saveWeek(TEAM, COACH, w as never);
+      await svc.saveWeek(TEAM, COACH, { ...w, weeklyGoals: 'g' } as never);
+      expect((await getData(p('plannerWeeks', w.id)))?.weeklyGoals).toBe('g');
+      await svc.savePlanning(TEAM, COACH, planningData() as never);
+      await svc.savePlanning(TEAM, COACH, { ...planningData(), maxGroupsPerSession: 3 } as never);
+      expect((await getData(p('athletePlanning', A1)))?.maxGroupsPerSession).toBe(3);
+    });
+
+    it('decideChangeRequest approves a pending request', async () => {
+      await seedDocs(env, { [p('changeRequests', 'req1')]: { ...requestData('req1'), ...seeded() } });
+      await svc.decideChangeRequest(TEAM, 'req1', 'approved', 'ok');
+      expect(await getData(p('changeRequests', 'req1'))).toMatchObject({ status: 'approved', coachReply: 'ok' });
+    });
+
+    it('deleteBlock removes the block', async () => {
+      await seedDocs(env, { [p('plannerBlocks', 'blk1')]: { ...blockData(), ...seeded() } });
+      await svc.deleteBlock(TEAM, 'blk1');
+      expect((await getDoc(doc(coach(), p('plannerBlocks', 'blk1')))).exists()).toBe(false);
+    });
+  });
+
+  describe('as athlete', () => {
+    beforeEach(() => svc.setPlannerDb(ath1()));
+
+    it('saveAthleteDay creates then updates', async () => {
+      const d = athleteDayData() as never;
+      await svc.saveAthleteDay(TEAM, d);
+      await svc.saveAthleteDay(TEAM, { ...(d as object), goal: 'Calm', hasPainFlag: true, painNote: 'finger' } as never);
+      expect(await getData(p('athleteDays', `${A1}_2026-11-17`))).toMatchObject({ goal: 'Calm', hasPainFlag: true });
+    });
+
+    it('create + withdraw change request', async () => {
+      const id = await svc.createChangeRequest(TEAM, {
+        coachId: COACH, athleteId: A1, athleteUid: ATH1, sessionIds: ['ps1'], date: '2026-11-17', message: 'move?', proposedDate: '2026-11-18',
+      });
+      await svc.withdrawChangeRequest(TEAM, id);
+      expect((await getData(p('changeRequests', id)))?.status).toBe('withdrawn');
+    });
+
+    it('saveOptIn creates, updates, and rejects bad emails', async () => {
+      const o = { id: A1, teamId: TEAM, coachId: COACH, athleteId: A1, athleteUid: ATH1, enabled: true, email: 'a@example.com', state: 'pending', aclRuleId: '', error: '' };
+      await svc.saveOptIn(TEAM, o as never);
+      await svc.saveOptIn(TEAM, { ...o, enabled: false, email: 'b@example.com' } as never);
+      expect(await getData(p('calendarOptIns', A1))).toMatchObject({ enabled: false, email: 'b@example.com' });
+      await expect(svc.saveOptIn(TEAM, { ...o, email: 'nope' } as never)).rejects.toThrow();
+    });
   });
 });
