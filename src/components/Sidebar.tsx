@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Activity,
   BarChart3,
+  CalendarDays,
   CalendarRange,
   ClipboardList,
   Dumbbell,
@@ -21,7 +22,8 @@ export type NavSection =
   | 'athletes'
   | 'sessions'
   | 'benchmarks'
-  | 'plans';
+  | 'plans'
+  | 'planner';
 
 interface SidebarProps {
   activeSection: NavSection;
@@ -48,6 +50,7 @@ export function Sidebar({
           { id: 'athletes', label: t('navAthletes'), icon: Users },
           { id: 'sessions', label: t('navSessions'), icon: ClipboardList },
           { id: 'benchmarks', label: t('navBenchmarks'), icon: Dumbbell },
+          { id: 'planner', label: t('navPlanner'), icon: CalendarDays },
           { id: 'plans', label: t('navPlansCoach'), icon: CalendarRange },
         ]
       : [
