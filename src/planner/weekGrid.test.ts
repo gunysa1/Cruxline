@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  DEFAULT_PLANNING,
   draftIdsInWeek,
   fillTemplate,
   formatDraftWarning,
@@ -170,7 +169,6 @@ describe('planningOrDefault', () => {
   it('falls back to the default profile', () => {
     const p = planningOrDefault(null, 'a1');
     expect(p).toMatchObject({ athleteId: 'a1', slots: [], rules: [{ type: 'maxConsecutive', days: 3 }], maxGroupsPerSession: 2 });
-    expect(DEFAULT_PLANNING.rules).toEqual([{ type: 'maxConsecutive', days: 3 }]);
   });
   it('keeps an existing profile', () => {
     const real = { ...planningOrDefault(null, 'a1'), slots: [{ dayIndex: 1, startTime: '', endTime: '', place: '', label: '' }] };

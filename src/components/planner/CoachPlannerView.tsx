@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
-import { ChevronLeft, ChevronRight, Copy, Plus, Save, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, Plus, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { blockForSave, currentWeekIndex, newEmptyBlock, savedBlockIdFromKey, type BlockDraft } from '../../planner/blockEdit';
@@ -10,7 +10,9 @@ import type { PlannerBlock } from '../../planner/types';
 import { usePlannerData } from '../../planner/usePlannerData';
 import { todayIso } from '../../utils/climbing';
 import { BlockTable } from './BlockTable';
+import { PlanningProfileEditor } from './PlanningProfileEditor';
 import { WeekGrid } from './WeekGrid';
+import { planningOrDefault } from '../../planner/weekGrid';
 import { btn } from './plannerUi';
 
 interface Draft {
@@ -31,6 +33,7 @@ export function CoachPlannerView() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [copyOpen, setCopyOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const effectiveAthleteId = athleteId || athletes[0]?.id || '';
   const athlete = athletes.find((a) => a.id === effectiveAthleteId) ?? null;
@@ -135,6 +138,10 @@ export function CoachPlannerView() {
             <Plus className="w-3.5 h-3.5" />
             {t('plannerNewBlock')}
           </button>
+          <button type="button" className={btn} onClick={() => setProfileOpen(true)} disabled={!athlete || data.loading}>
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            {t('plannerPlanningProfile')}
+          </button>
           <button type="button" className={btn} onClick={() => setCopyOpen(true)}>
             <Copy className="w-3.5 h-3.5" />
             {t('plannerCopyFrom')}
@@ -179,6 +186,19 @@ export function CoachPlannerView() {
 
       {athlete && teamId && (
         <WeekGrid teamId={teamId} coachId={coachId} athlete={athlete} sunday={sunday} data={data} />
+      )}
+
+      {profileOpen && athlete && teamId && (
+        <PlanningProfileEditor
+          key={athlete.id}
+          teamId={teamId}
+          coachId={coachId}
+          athleteName={athlete.name}
+          initial={planningOrDefault(data.planning, athlete.id)}
+          live={data.planning}
+          block={data.block}
+          onClose={() => setProfileOpen(false)}
+        />
       )}
 
       {copyOpen && athlete && (

@@ -3,6 +3,7 @@ import type { UiKey } from '../i18n/translations';
 import { athleteIdentity } from './blockEdit';
 import { weekDates } from './dates';
 import type { DraftWarning } from './draftWeek';
+import { defaultPlanning } from './planningEdit';
 import type { AthletePlanning, DayContextItem, PlannedSession, PlannerWeek } from './types';
 
 // ---------------------------------------------------------------------------
@@ -232,22 +233,6 @@ export function formatDraftWarning(
 // ---------------------------------------------------------------------------
 // Planning profile fallback
 // ---------------------------------------------------------------------------
-export const DEFAULT_PLANNING: Pick<AthletePlanning, 'slots' | 'rules' | 'maxGroupsPerSession' | 'googleCalendarId'> = {
-  slots: [],
-  rules: [{ type: 'maxConsecutive', days: 3 }],
-  maxGroupsPerSession: 2,
-  googleCalendarId: '',
-};
-
 export function planningOrDefault(planning: AthletePlanning | null, athleteId: string): AthletePlanning {
-  if (planning) return planning;
-  return {
-    id: athleteId,
-    teamId: '',
-    coachId: '',
-    athleteId,
-    ...DEFAULT_PLANNING,
-    slots: [],
-    rules: DEFAULT_PLANNING.rules.map((r) => ({ ...r })),
-  };
+  return planning ?? defaultPlanning(athleteId);
 }
