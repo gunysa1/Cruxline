@@ -6,6 +6,9 @@ import { invalidateToken } from './googleAuth';
 import { CalendarError } from './calendarApi';
 import type * as calendarApi from './calendarApi';
 import {
+  groupOpsByAthlete,
+  mergeSyncSessions,
+  unsyncedSummary,
   optInAttemptKey,
   optInNeedsAction,
   optInsToSync,
@@ -403,5 +406,104 @@ describe('syncOptIn', () => {
     await expect(syncOptIn(d, optIn())).resolves.toBeUndefined();
     expect(saved).toEqual([]);
     expect(d.saveOptIn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('runSync: write-back failures and deleted calendars', () => {
+  it('upsert ok but the success write fails -> the error keeps the NEW eventId (retry PUTs, no duplicate)', async () => {
+    const { d, saved } = deps();
+    d.save.mockImplementationOnce(async () => {
+      throw new Error('offline');
+    });
+    const res = await runSync(d, planSyncOps([session()]));
+    expect(res).toEqual({ ok: 0, failed: 1 });
+    expect(saved).toHaveLength(1);
+    expect(saved[0].sync).toMatchObject({ state: 'error', eventId: 'ev-new', error: 'offline' });
+    // The retry of that error doc updates the event it created.
+    const { d: d2 } = deps();
+    await runSync(d2, planSyncOps(saved));
+    expect(d2.api.upsertEvent).toHaveBeenCalledWith('tok', 'cal1', 'ev-new', expect.anything());
+  });
+
+  it('calendar deleted in Google (404 on create) -> calendarGone, a new calendar, the op retried once', async () => {
+    let n = 0;
+    const api = fakeApi({
+      upsertEvent: vi.fn(async (_t: string, cal: string) => {
+        if (cal === 'calOld') throw new CalendarError(404, 'Not Found');
+        return 'ev-in-new-cal';
+      }),
+    } as never);
+    const { d, saved } = deps(api);
+    d.ensureCalendar.mockImplementation(async () => (n++ === 0 ? 'calOld' : 'calNew'));
+    const gone = vi.fn(async () => undefined);
+    const res = await runSync({ ...d, calendarGone: gone }, planSyncOps([session(), session({ id: 'ps2' })]));
+    expect(res).toEqual({ ok: 2, failed: 0 });
+    expect(gone).toHaveBeenCalledWith('calOld');
+    expect(gone).toHaveBeenCalledTimes(1);
+    expect(d.ensureCalendar).toHaveBeenCalledTimes(2); // second op reuses the new calendar
+    expect(saved.map((s) => s.sync.eventId)).toEqual(['ev-in-new-cal', 'ev-in-new-cal']);
+  });
+
+  it('a 404 that persists after recreating is an error, not a loop', async () => {
+    const api = fakeApi({ upsertEvent: vi.fn(async () => { throw new CalendarError(404, 'Not Found'); }) } as never);
+    const { d, saved } = deps(api);
+    const gone = vi.fn(async () => undefined);
+    const res = await runSync({ ...d, calendarGone: gone }, planSyncOps([session()]));
+    expect(res).toEqual({ ok: 0, failed: 1 });
+    expect(gone).toHaveBeenCalledTimes(1);
+    expect(api.upsertEvent).toHaveBeenCalledTimes(2);
+    expect(saved[0].sync.state).toBe('error');
+  });
+
+  it('syncOptIn: calendar deleted in Google (404 on ACL create) -> calendarGone, recreated, shared', async () => {
+    const share = vi.fn(async (_t: string, cal: string, email: string) => {
+      if (cal === 'calA') throw new CalendarError(404, 'Not Found');
+      return `user:${email}`;
+    });
+    const { d, saved } = optDeps(fakeApi({ shareCalendar: share, unshareCalendar: vi.fn(async () => undefined) } as never));
+    d.ensureCalendar.mockResolvedValueOnce('calA').mockResolvedValueOnce('calB');
+    const gone = vi.fn(async () => undefined);
+    await syncOptIn({ ...d, calendarGone: gone }, optIn({ state: 'shared', aclRuleId: 'old', sharedEmail: 'x@example.com' }));
+    expect(gone).toHaveBeenCalledWith('calA');
+    expect(share).toHaveBeenLastCalledWith('tok', 'calB', 'ath@example.com');
+    expect(saved[0]).toMatchObject({ state: 'shared', aclRuleId: 'user:ath@example.com', sharedEmail: 'ath@example.com' });
+  });
+});
+
+describe('coach-wide sync selection', () => {
+  it('mergeSyncSessions dedupes by id, the window copy wins', () => {
+    const coachWide = [session({ id: 'x', title: 'old' }), session({ id: 'y', athleteId: 'a2' })];
+    const merged = mergeSyncSessions([session({ id: 'x', title: 'new' })], coachWide);
+    expect(merged.map((s) => [s.id, s.title])).toEqual([['x', 'new'], ['y', 'Fingers']]);
+  });
+
+  it('groupOpsByAthlete: one group per current athlete, run-start athlete first, unknown athletes dropped', () => {
+    const ops = planSyncOps([
+      session({ id: '1', athleteId: 'a1' }),
+      session({ id: '2', athleteId: 'a2' }),
+      session({ id: '3', athleteId: 'a1', status: 'deleted', sync: { state: 'pending', eventId: 'e', error: '', syncedHash: '' } }),
+      session({ id: '4', athleteId: 'gone' }),
+      session({ id: '5', athleteId: 'a3' }),
+    ]);
+    const groups = groupOpsByAthlete(ops, ['a1', 'a2', 'a3'], 'a2');
+    expect(groups.map((g) => [g.athleteId, g.ops.map((o) => o.session.id)])).toEqual([
+      ['a2', ['2']],
+      ['a1', ['1', '3']],
+      ['a3', ['5']],
+    ]);
+    // Every op of a group belongs to that group's athlete (no cross-athlete calendar).
+    for (const g of groups) expect(g.ops.every((o) => o.session.athleteId === g.athleteId)).toBe(true);
+    expect(groupOpsByAthlete(ops, ['a1', 'a2', 'a3'], '').map((g) => g.athleteId)).toEqual(['a1', 'a2', 'a3']);
+  });
+
+  it('unsyncedSummary counts every current athlete, outside any window, incl. tombstones', () => {
+    const sessions = [
+      session({ id: '1', athleteId: 'a1', date: '2027-03-01' }),
+      session({ id: '2', athleteId: 'a2', sync: { state: 'error', eventId: '', error: 'quota', syncedHash: '' } }),
+      session({ id: '3', athleteId: 'a2', status: 'deleted' }),
+      session({ id: '4', athleteId: 'a2', status: 'draft' }),
+      session({ id: '5', athleteId: 'gone' }),
+    ];
+    expect(unsyncedSummary(sessions, new Set(['a1', 'a2']))).toEqual({ unsynced: 3, lastError: 'quota' });
   });
 });

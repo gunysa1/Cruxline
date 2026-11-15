@@ -657,7 +657,7 @@ describe('plannerService', () => {
       const fresh = rows.filter((r) => r.status === 'draft' && r.id !== 'other');
       expect(fresh).toHaveLength(2);
       expect(fresh[0].athleteUid).toBe(ATH1);
-      await svc.confirmDrafts(TEAM, fresh.map((r) => r.id));
+      await svc.confirmDrafts(TEAM, A1, fresh.map((r) => r.id));
       const after = await Promise.all(fresh.map((r) => getData(p('plannedSessions', r.id))));
       for (const r of after) expect(r).toMatchObject({ status: 'confirmed', sync: { state: 'pending' } });
     });
@@ -794,5 +794,151 @@ describe('plannerService', () => {
       expect(await getData(p('calendarOptIns', A1))).toMatchObject({ enabled: false, email: 'b@example.com', sharedEmail: '' });
       await expect(svc.saveOptIn(TEAM, { ...o, email: 'nope' } as never)).rejects.toThrow();
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Re-link: the athlete profile a1 moves from an old account to ATH1
+// ---------------------------------------------------------------------------
+describe('re-link re-point', () => {
+  const OLD = 'athOld';
+  const old = () => dbAs(env, OLD);
+  const dayPath = p('athleteDays', `${A1}_2026-11-17`);
+  const reqPath = p('changeRequests', 'req1');
+  const optPath = p('calendarOptIns', A1);
+  const repoint = (db: ReturnType<typeof coach>, path: string, uid: string, extra: Record<string, unknown> = {}) =>
+    updateDoc(doc(db, path), { athleteUid: uid, ...extra, updatedAt: serverTimestamp() });
+
+  beforeEach(async () => {
+    // Docs written while a1 was linked to OLD; the profile is now linked to ATH1.
+    await seedDocs(env, {
+      [dayPath]: { ...athleteDayData('2026-11-17', OLD), ...seeded() },
+      [reqPath]: { ...requestData('req1', 'approved'), athleteUid: OLD, ...seeded() },
+      [optPath]: { ...optInData('shared'), athleteUid: OLD, aclRuleId: 'rule1', sharedEmail: 'ath1@example.com', ...seeded() },
+    });
+  });
+
+  for (const [name, path] of [['athleteDays', dayPath], ['changeRequests', reqPath], ['calendarOptIns', optPath]] as const) {
+    it(`${name}: coach re-points athleteUid to the current linkedUid`, async () => {
+      await assertSucceeds(repoint(coach(), path, ATH1));
+    });
+    it(`${name}: coach cannot re-point to any other uid`, async () => {
+      await assertFails(repoint(coach(), path, ATH2));
+      await assertFails(repoint(coach(), path, 'someoneElse'));
+    });
+    it(`${name}: re-point branch cannot change any other field`, async () => {
+      await assertFails(repoint(coach(), path, ATH1, { athleteId: A2 }));
+      await assertFails(repoint(coach(), path, ATH1, { coachId: 'coach2' }));
+      await assertFails(repoint(coach(), path, ATH1, { createdAt: serverTimestamp() }));
+    });
+    it(`${name}: athletes cannot use the re-point branch`, async () => {
+      await assertFails(repoint(ath1(), path, ATH1));
+      await assertFails(repoint(old(), path, ATH1));
+    });
+  }
+
+  it('re-point branch rejects athlete-owned field changes', async () => {
+    await assertFails(repoint(coach(), dayPath, ATH1, { goal: 'coach wrote this' }));
+    await assertFails(repoint(coach(), reqPath, ATH1, { message: 'edited' }));
+    await assertFails(repoint(coach(), reqPath, ATH1, { status: 'rejected' }));
+    await assertFails(repoint(coach(), optPath, ATH1, { enabled: false }));
+    await assertFails(repoint(coach(), optPath, ATH1, { aclRuleId: '' }));
+  });
+
+  it('an unrelated other team coach cannot re-point', async () => {
+    await assertFails(repoint(dbAs(env, 'coach2'), dayPath, ATH1));
+  });
+
+  it('after the re-point the new uid edits its day / opt-in and the old uid cannot', async () => {
+    // Before: the new account cannot edit (immutable athleteUid), the old one is no longer linked.
+    await assertFails(updateDoc(doc(ath1(), dayPath), { summary: 'x', updatedAt: serverTimestamp() }));
+    await repoint(coach(), dayPath, ATH1);
+    await repoint(coach(), optPath, ATH1);
+    await assertSucceeds(updateDoc(doc(ath1(), dayPath), { summary: 'Good', updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(ath1(), optPath), { enabled: false, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(old(), dayPath), { summary: 'old', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(old(), optPath), { enabled: true, updatedAt: serverTimestamp() }));
+    await assertFails(getDoc(doc(old(), dayPath)));
+    await assertSucceeds(getDoc(doc(ath1(), dayPath)));
+  });
+
+  describe('plannerService', () => {
+    beforeEach(() => {
+      svc.resetPlannerRelinkMemo();
+      svc.setPlannerDb(coach());
+    });
+
+    it('syncLinkedPlannerRecords re-points every planner collection of the athlete (coach)', async () => {
+      await seedDocs(env, {
+        [p('plannerBlocks', 'blk1')]: { ...blockData(), athleteUid: OLD, assignedUids: [OLD], ...seeded() },
+        [p('plannerWeeks', `${A1}_2026-11-15`)]: { ...weekData(), athleteUid: OLD, assignedUids: [OLD], ...seeded() },
+        [p('plannedSessions', 'ps1')]: { ...sessionData('ps1', 'confirmed', OLD), ...seeded() },
+        [p('plannedSessions', 'ps2')]: { ...sessionData('ps2', 'draft', OLD), ...seeded() },
+        [p('plannedSessions', 'ps3')]: { ...sessionData('ps3', 'deleted', OLD), ...seeded() },
+        [p('plannedSessions', 'other')]: { ...sessionData('other', 'confirmed', ATH2, A2), ...seeded() },
+      });
+      const n = await svc.syncLinkedPlannerRecords(TEAM, [
+        { id: A1, linkedUid: ATH1 },
+        { id: A2, linkedUid: ATH2 },
+      ]);
+      expect(n).toBe(8);
+      const get = async (path: string) => (await getDoc(doc(coach(), path))).data();
+      expect(await get(p('plannerBlocks', 'blk1'))).toMatchObject({ athleteUid: ATH1, assignedUids: [ATH1] });
+      expect(await get(p('plannerWeeks', `${A1}_2026-11-15`))).toMatchObject({ athleteUid: ATH1, assignedUids: [ATH1] });
+      for (const id of ['ps1', 'ps2', 'ps3']) expect((await get(p('plannedSessions', id)))?.athleteUid).toBe(ATH1);
+      expect((await get(p('plannedSessions', 'other')))?.athleteUid).toBe(ATH2);
+      expect(await get(dayPath)).toMatchObject({ athleteUid: ATH1, goal: 'Stay relaxed' });
+      expect(await get(reqPath)).toMatchObject({ athleteUid: ATH1, status: 'approved' });
+      // The share follows the email: aclRuleId / sharedEmail are kept.
+      expect(await get(optPath)).toMatchObject({ athleteUid: ATH1, aclRuleId: 'rule1', sharedEmail: 'ath1@example.com' });
+      // New account reads its plan; the old one lost access.
+      await assertSucceeds(getDoc(doc(ath1(), p('plannerBlocks', 'blk1'))));
+      await assertSucceeds(getDoc(doc(ath1(), p('plannedSessions', 'ps1'))));
+      await assertFails(getDoc(doc(old(), p('plannerBlocks', 'blk1'))));
+      await assertFails(getDoc(doc(old(), p('plannedSessions', 'ps1'))));
+      // Same signature again: no work.
+      expect(await svc.syncLinkedPlannerRecords(TEAM, [{ id: A1, linkedUid: ATH1 }, { id: A2, linkedUid: ATH2 }])).toBe(0);
+    });
+
+    it('syncLinkedPlannerRecords leaves unlinked athletes alone', async () => {
+      expect(await svc.syncLinkedPlannerRecords(TEAM, [{ id: A1, linkedUid: '' }])).toBe(0);
+      expect((await getDoc(doc(coach(), dayPath))).data()?.athleteUid).toBe(OLD);
+    });
+
+    it('confirmDrafts takes athleteUid from the current link, not the draft', async () => {
+      await seedDocs(env, { [p('plannedSessions', 'd1')]: { ...sessionData('d1', 'draft', OLD), ...seeded() } });
+      await svc.confirmDrafts(TEAM, A1, ['d1']);
+      expect((await getDoc(doc(coach(), p('plannedSessions', 'd1')))).data()).toMatchObject({
+        athleteUid: ATH1,
+        status: 'confirmed',
+        sync: { state: 'pending' },
+      });
+    });
+  });
+});
+
+describe('calendar sync coach-wide queue', () => {
+  it('coach lists every pending/error session by coachId + sync.state (useCoachUnsyncedSessions); athletes cannot', async () => {
+    await seedDocs(env, {
+      [p('plannedSessions', 'pa')]: { ...sessionData('pa'), date: '2027-02-01', sync: { state: 'pending', eventId: '', error: '', syncedHash: '' }, ...seeded() },
+      [p('plannedSessions', 'pb')]: { ...sessionData('pb', 'deleted', ATH2, A2), sync: { state: 'error', eventId: 'e', error: 'x', syncedHash: '' }, ...seeded() },
+      [p('plannedSessions', 'pc')]: { ...sessionData('pc'), sync: { state: 'synced', eventId: 'e', error: '', syncedHash: 'h' }, ...seeded() },
+    });
+    const q = (db: ReturnType<typeof coach>) =>
+      query(collection(db, `teams/${TEAM}/plannedSessions`), where('coachId', '==', COACH), where('sync.state', 'in', ['pending', 'error']));
+    const snap = await assertSucceeds(getDocs(q(coach())));
+    expect(snap.docs.map((d) => d.id).sort()).toEqual(['pa', 'pb']);
+    await assertFails(getDocs(q(ath1())));
+  });
+
+  it('clearPlanningCalendarId clears only the calendar that is gone', async () => {
+    svc.setPlannerDb(coach());
+    await seedDocs(env, { [p('athletePlanning', A1)]: { ...planningData(), googleCalendarId: 'calNew', ...seeded() } });
+    await svc.clearPlanningCalendarId(TEAM, A1, 'calOld');
+    expect((await getDoc(doc(coach(), p('athletePlanning', A1)))).data()?.googleCalendarId).toBe('calNew');
+    await svc.clearPlanningCalendarId(TEAM, A1, 'calNew');
+    expect((await getDoc(doc(coach(), p('athletePlanning', A1)))).data()?.googleCalendarId).toBe('');
+    // Next attempt stores a fresh calendar.
+    expect(await svc.setPlanningCalendarId(TEAM, COACH, A1, 'calRecreated')).toBe('calRecreated');
   });
 });

@@ -28,6 +28,19 @@ export interface SyncDeps {
   ensureCalendar: () => Promise<string>;
   save: (s: PlannedSession) => Promise<void>;
   remove: (s: PlannedSession) => Promise<void>;
+  /**
+   * The calendar itself is gone (deleted by hand in Google): forget `calendarId` (clear the
+   * stored googleCalendarId) so the next ensureCalendar creates a new one.
+   */
+  calendarGone?: (calendarId: string) => Promise<void>;
+}
+
+/**
+ * A 404 from creating an event / ACL rule means the calendar itself no longer exists
+ * (upsertEvent already turns a missing EVENT into a create).
+ */
+export function isCalendarGone(e: unknown, api: Pick<typeof calendarApi, 'CalendarError'>): boolean {
+  return e instanceof api.CalendarError && e.status === 404;
 }
 
 const MAX_ERROR = 500;
@@ -67,6 +80,7 @@ export async function runSync(deps: SyncDeps, ops: SyncOp[]): Promise<{ ok: numb
 
   for (const op of ops) {
     const s = op.session;
+    let newEventId = '';
     try {
       if (op.kind === 'delete') {
         if (s.sync?.eventId) {
@@ -74,10 +88,19 @@ export async function runSync(deps: SyncDeps, ops: SyncOp[]): Promise<{ ok: numb
         }
         await deps.remove(s);
       } else {
-        const t = await getToken();
-        const cal = await getCalendar();
-        const eventId = await deps.api.upsertEvent(t, cal, s.sync?.eventId ?? '', deps.api.toEventBody(s, tz));
-        await deps.save({ ...s, sync: { state: 'synced', eventId, error: '', syncedHash: syncHash(s) } });
+        for (let attempt = 0; ; attempt++) {
+          const t = await getToken();
+          const cal = await getCalendar();
+          try {
+            newEventId = await deps.api.upsertEvent(t, cal, s.sync?.eventId ?? '', deps.api.toEventBody(s, tz));
+            break;
+          } catch (e) {
+            if (attempt > 0 || !deps.calendarGone || !isCalendarGone(e, deps.api)) throw e;
+            await deps.calendarGone(cal);
+            calendarId = null; // recreated by the next getCalendar()
+          }
+        }
+        await deps.save({ ...s, sync: { state: 'synced', eventId: newEventId, error: '', syncedHash: syncHash(s) } });
       }
       ok += 1;
     } catch (e) {
@@ -85,7 +108,9 @@ export async function runSync(deps: SyncDeps, ops: SyncOp[]): Promise<{ ok: numb
         invalidateToken();
         token = null; // the next op asks for a fresh (silent) token
       }
-      await markError(s, e);
+      // An event created before a failing write-back must be remembered: a retry then PUTs
+      // that event instead of POSTing a duplicate.
+      await markError(newEventId ? { ...s, sync: { ...s.sync, eventId: newEventId } } : s, e);
     }
   }
   return { ok, failed };
@@ -131,6 +156,51 @@ export function runCalendarId(
   return '';
 }
 
+/**
+ * Sessions the sync loop considers: the selected athlete's loaded window (may include
+ * hash-mismatched docs) plus every coach-wide pending/error doc (any athlete, any date,
+ * incl. tombstones). Deduped by id; the window copy wins.
+ */
+export function mergeSyncSessions(windowSessions: PlannedSession[], coachWide: PlannedSession[]): PlannedSession[] {
+  const byId = new Map<string, PlannedSession>();
+  for (const s of coachWide) byId.set(s.id, s);
+  for (const s of windowSessions) byId.set(s.id, s);
+  return [...byId.values()];
+}
+
+/**
+ * Ops grouped per athlete — each group is synced on THAT athlete's own calendar. Only the
+ * coach's current athletes (in roster order), with `first` (the run-start athlete) first.
+ * Ops of unknown athletes are dropped (no calendar name, not the coach's athlete any more).
+ */
+export function groupOpsByAthlete(
+  ops: SyncOp[],
+  athleteOrder: readonly string[],
+  first: string,
+): Array<{ athleteId: string; ops: SyncOp[] }> {
+  const known = new Set(athleteOrder);
+  const byAthlete = new Map<string, SyncOp[]>();
+  for (const op of ops) {
+    const id = op.session.athleteId;
+    if (!known.has(id)) continue;
+    const list = byAthlete.get(id);
+    if (list) list.push(op);
+    else byAthlete.set(id, [op]);
+  }
+  const order = first && known.has(first) ? [first, ...athleteOrder.filter((x) => x !== first)] : [...athleteOrder];
+  return order.filter((id) => byAthlete.has(id)).map((athleteId) => ({ athleteId, ops: byAthlete.get(athleteId)! }));
+}
+
+/** Toolbar summary across all of the coach's current athletes. */
+export function unsyncedSummary(
+  sessions: PlannedSession[],
+  athleteIds: ReadonlySet<string>,
+): { unsynced: number; lastError: string } {
+  const ops = planSyncOps(sessions.filter((s) => athleteIds.has(s.athleteId)));
+  const err = ops.find((o) => o.session.sync?.state === 'error')?.session.sync.error ?? '';
+  return { unsynced: ops.length, lastError: err };
+}
+
 // ---------------------------------------------------------------------------
 // Athlete calendar sharing (read-only ACL on the athlete's "Cruxline · <name>" calendar)
 // ---------------------------------------------------------------------------
@@ -169,6 +239,8 @@ export interface OptInDeps {
   /** The calendar of THIS opt-in's athlete (created if missing). */
   ensureCalendar: () => Promise<string>;
   saveOptIn: (o: CalendarOptIn) => Promise<void>;
+  /** As SyncDeps.calendarGone: forget this athlete's deleted calendar so it is recreated. */
+  calendarGone?: (calendarId: string) => Promise<void>;
 }
 
 function shareErrorOf(e: unknown, api: typeof calendarApi): string {
@@ -196,14 +268,25 @@ export async function syncOptIn(deps: OptInDeps, o: CalendarOptIn): Promise<void
   let sharedEmail = o.sharedEmail ?? '';
   let next: CalendarOptIn;
   try {
-    const calendarId = await deps.ensureCalendar();
+    let calendarId = await deps.ensureCalendar();
     if (o.enabled) {
       if (aclRuleId && sharedEmail !== o.email) {
         await deps.api.unshareCalendar(token, calendarId, aclRuleId); // 404 = already gone
         aclRuleId = '';
         sharedEmail = '';
       }
-      const ruleId = await deps.api.shareCalendar(token, calendarId, o.email);
+      let ruleId: string;
+      try {
+        ruleId = await deps.api.shareCalendar(token, calendarId, o.email);
+      } catch (e) {
+        if (!deps.calendarGone || !isCalendarGone(e, deps.api)) throw e;
+        // The calendar was deleted in Google (its ACL rules went with it): recreate and share.
+        aclRuleId = '';
+        sharedEmail = '';
+        await deps.calendarGone(calendarId);
+        calendarId = await deps.ensureCalendar();
+        ruleId = await deps.api.shareCalendar(token, calendarId, o.email);
+      }
       next = { ...o, state: 'shared', aclRuleId: ruleId, sharedEmail: o.email, error: '' };
     } else {
       await deps.api.unshareCalendar(token, calendarId, aclRuleId);

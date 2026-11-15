@@ -367,13 +367,20 @@ export async function replaceDrafts(
   }
 }
 
-export async function confirmDrafts(teamId: string, sessionIds: string[]): Promise<void> {
+/**
+ * Confirms one athlete's drafts. athleteUid is re-read from the athlete's CURRENT link (a draft
+ * captured the uid at draft time; the account may have been re-linked since).
+ */
+export async function confirmDrafts(teamId: string, athleteId: string, sessionIds: string[]): Promise<void> {
   const path = `teams/${teamId}/plannedSessions`;
   try {
     const db = await getPlannerDb();
+    const athleteSnap = await getDoc(ref(db, teamId, 'athletes', athleteId));
+    const athleteUid = clampString(athleteSnap.exists() ? athleteSnap.data().linkedUid : '', 128);
     const batch = writeBatch(db);
     for (const id of sessionIds) {
       batch.update(ref(db, teamId, 'plannedSessions', id), {
+        athleteUid,
         status: 'confirmed',
         'sync.state': 'pending',
         updatedAt: serverTimestamp(),
@@ -604,6 +611,23 @@ export async function setPlanningCalendarId(teamId: string, coachId: string, ath
   }
 }
 
+/**
+ * The athlete's calendar was deleted in Google: clear googleCalendarId, but only if it still
+ * holds `goneId` (never wipe a calendar another tab just created). The next sync recreates it.
+ */
+export async function clearPlanningCalendarId(teamId: string, athleteId: string, goneId: string): Promise<void> {
+  const path = `teams/${teamId}/athletePlanning/${athleteId}`;
+  try {
+    const db = await getPlannerDb();
+    const r = ref(db, teamId, 'athletePlanning', athleteId);
+    const snap = await getDoc(r);
+    if (!snap.exists() || (snap.data() as AthletePlanning).googleCalendarId !== goneId) return;
+    await updateDoc(r, { googleCalendarId: '', updatedAt: serverTimestamp() });
+  } catch (err) {
+    return fail(err, 'UPDATE', path);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Calendar opt-in (athlete-written enabled/email)
 // ---------------------------------------------------------------------------
@@ -665,4 +689,82 @@ export async function getPlanning(teamId: string, athleteId: string): Promise<At
   } catch (err) {
     return fail(err, 'GET', path);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Re-link: point every planner doc of an athlete at the athlete's CURRENT account
+// ---------------------------------------------------------------------------
+
+/** Planner collections keyed by athlete; `assigned` ones also carry assignedUids = [athleteUid]. */
+export const PLANNER_RELINK_COLLECTIONS: ReadonlyArray<{ name: string; assigned: boolean }> = [
+  { name: 'plannerBlocks', assigned: true },
+  { name: 'plannerWeeks', assigned: true },
+  { name: 'plannedSessions', assigned: false }, // every status: drafts, confirmed, tombstones
+  { name: 'athleteDays', assigned: false }, // athlete-owned: rules' coach re-point branch
+  { name: 'changeRequests', assigned: false }, // athlete-owned
+  { name: 'calendarOptIns', assigned: false }, // athlete-owned
+];
+
+/** Athletes whose planner docs should point at a (non-empty) current linkedUid. */
+export function relinkTargets(athletes: ReadonlyArray<Pick<AthleteProfile, 'id' | 'linkedUid'>>): Array<{ athleteId: string; uid: string }> {
+  return athletes.filter((a) => !!a.id && !!a.linkedUid).map((a) => ({ athleteId: a.id, uid: a.linkedUid }));
+}
+
+const relinkDone = new Map<string, string>(); // teamId -> athlete link signature already processed
+
+/**
+ * Coach-only. Rewrites athleteUid (and assignedUids on blocks/weeks) on every planner doc of
+ * each linked athlete whose stored uid differs from the athlete's current linkedUid, so a
+ * re-linked account sees its plan and the old account loses access. Unlinked athletes are left
+ * as-is (matches the legacy collections; the athlete-owned validators require a valid uid).
+ *
+ * Calendar opt-ins keep enabled/email/aclRuleId/sharedEmail: the Google share follows the
+ * EMAIL, not the account, so the next coach sync changes nothing if the email is unchanged; the
+ * new account can now edit the opt-in, and any email change/disable is then synced as usual.
+ *
+ * Queries are `athleteId == X && athleteUid != uid` (only mismatching docs are read). Runs once
+ * per page load per link signature. Returns the number of docs rewritten.
+ */
+export async function syncLinkedPlannerRecords(
+  teamId: string,
+  athletes: ReadonlyArray<Pick<AthleteProfile, 'id' | 'linkedUid'>>,
+): Promise<number> {
+  const targets = relinkTargets(athletes);
+  const signature = targets.map((t) => `${t.athleteId}:${t.uid}`).sort().join(',');
+  if (!teamId || !targets.length || relinkDone.get(teamId) === signature) return 0;
+  relinkDone.set(teamId, signature);
+  const db = await getPlannerDb();
+  let written = 0;
+  for (const { athleteId, uid } of targets) {
+    for (const c of PLANNER_RELINK_COLLECTIONS) {
+      const path = `teams/${teamId}/${c.name}`;
+      try {
+        const snap = await getDocs(
+          query(col(db, teamId, c.name), where('athleteId', '==', athleteId), where('athleteUid', '!=', uid)),
+        );
+        const docs = snap.docs;
+        for (let i = 0; i < docs.length; i += 400) {
+          const batch = writeBatch(db);
+          for (const d of docs.slice(i, i + 400)) {
+            batch.update(d.ref, {
+              athleteUid: uid,
+              ...(c.assigned ? { assignedUids: [uid] } : {}),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          await batch.commit();
+          written += Math.min(400, docs.length - i);
+        }
+      } catch (err) {
+        // Best effort (like the legacy sync): log and continue with the next collection.
+        console.error('planner re-link skipped', path, err);
+      }
+    }
+  }
+  return written;
+}
+
+/** Test hook: forget which link signatures were already processed. */
+export function resetPlannerRelinkMemo(): void {
+  relinkDone.clear();
 }

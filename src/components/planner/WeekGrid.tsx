@@ -108,7 +108,7 @@ export function WeekGrid({ teamId, coachId, athlete, sunday, data }: WeekGridPro
 
   const onConfirmWeek = () => {
     if (!draftIds.length || !window.confirm(t('plannerConfirmWeekConfirm'))) return;
-    void run(() => confirmDrafts(teamId, draftIds));
+    void run(() => confirmDrafts(teamId, athlete.id, draftIds));
   };
 
   /** Writes against the latest week doc so concurrent fields are not lost. */

@@ -9,7 +9,7 @@ import { blockForSave, currentWeekIndex, newEmptyBlock, savedBlockIdFromKey, typ
 import { addDays, weekStart } from '../../planner/dates';
 import { copyBlock, deleteBlock, getPlannerDb, saveBlock } from '../../planner/plannerService';
 import type { PlannerBlock } from '../../planner/types';
-import { useCoachOptIns, usePlannerData } from '../../planner/usePlannerData';
+import { useCoachOptIns, useCoachUnsyncedSessions, usePlannerData } from '../../planner/usePlannerData';
 import { usePendingRequestCounts } from '../../planner/usePendingRequests';
 import { fillTemplate } from '../../planner/weekGrid';
 import { todayIso } from '../../utils/climbing';
@@ -45,7 +45,9 @@ export function CoachPlannerView() {
   const pendingCounts = usePendingRequestCounts(teamId, true);
   const data = usePlannerData(effectiveAthleteId || null, sunday);
   const coachOptIns = useCoachOptIns();
-  // Runs after every confirm/edit/move/delete/approve (they all change data.syncSessions) and on open.
+  const coachUnsynced = useCoachUnsyncedSessions();
+  // Runs after every confirm/edit/move/delete/approve (they all put a session in the coach-wide
+  // pending queue, whatever its athlete or week) and on open.
   const calendarSync = useCalendarSync({
     teamId,
     coachId,
@@ -54,6 +56,8 @@ export function CoachPlannerView() {
     planning: data.planning,
     sessions: data.syncSessions,
     loading: data.loading,
+    pendingSessions: coachUnsynced.sessions,
+    pendingLoading: coachUnsynced.loading,
     athletes,
     optIns: coachOptIns.optIns,
     optInsLoading: coachOptIns.loading,

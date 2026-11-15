@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { draftWeek } from './draftWeek';
+import { draftWeek, slotOverlaps } from './draftWeek';
 import { weekDates } from './dates';
 import type {
   AthletePlanning, BlockRow, LoadRule, PlannedSession, PlannerBlock, PlannerWeek, TrainingSlot,
@@ -137,5 +137,67 @@ describe('draftWeek', () => {
     expect(r.warnings).toEqual([
       expect.objectContaining({ kind: 'ruleViolation', rule: 'notDayAfter', group: 'Strength', afterGroup: 'Endurance', date: dates[1] }),
     ]);
+  });
+  describe('re-draft after a partial confirm', () => {
+    const confirmedAt = (dayIndex: number, rowIds: string[], over: Partial<PlannedSession> = {}) =>
+      ({ id: `c${dayIndex}`, date: dates[dayIndex], status: 'confirmed', rowIds, sessionType: 'Strength',
+        startTime: '18:00', endTime: '20:00', place: 'Monkeys', ...over }) as unknown as PlannedSession;
+
+    it('1 of 2 endurance placements confirmed -> drafts only 1 more, on another day', () => {
+      const first = run([row('e', 'endurance', 2)], [slot(1), slot(3), slot(5)]);
+      expect(first.sessions).toHaveLength(2);
+      const keep = first.sessions[0];
+      const r = run([row('e', 'endurance', 2)], [slot(1), slot(3), slot(5)], [], {
+        confirmed: [confirmedAt(dayOf(keep), ['e'])],
+      });
+      expect(r.sessions).toHaveLength(1);
+      expect(r.sessions[0].rowIds).toEqual(['e']);
+      expect(r.sessions[0].date).not.toBe(keep.date);
+      expect(r.warnings.filter((w) => w.kind === 'unmetTarget')).toEqual([]);
+    });
+
+    it('all placements confirmed -> nothing drafted for that row', () => {
+      const r = run([row('e', 'endurance', 1)], [slot(1), slot(3)], [], { confirmed: [confirmedAt(1, ['e'])] });
+      expect(r.sessions).toEqual([]);
+    });
+
+    it('a slot occupied by a confirmed session is not reused', () => {
+      // Slot on day 1 is taken by a confirmed (unrelated-row) session at an overlapping time.
+      const r = run([row('f', 'fingers', 1)], [slot(1), slot(3)], [], {
+        confirmed: [confirmedAt(1, ['other'], { startTime: '19:00', endTime: '21:00' })],
+      });
+      expect(r.sessions.map(dayOf)).toEqual([3]);
+    });
+
+    it('a non-overlapping confirmed session leaves the slot free', () => {
+      const r = run([row('f', 'fingers', 1)], [slot(1), slot(3)], [], {
+        confirmed: [confirmedAt(1, ['other'], { startTime: '07:00', endTime: '08:00' })],
+      });
+      expect(r.sessions.map(dayOf)).toEqual([1]);
+    });
+
+    it('all-day confirmed session occupies a same-date slot at the same place only', () => {
+      const allDay = (place: string) => confirmedAt(1, ['other'], { startTime: '', endTime: '', place });
+      expect(run([row('f', 'fingers', 1)], [slot(1), slot(3)], [], { confirmed: [allDay('Monkeys')] }).sessions.map(dayOf)).toEqual([3]);
+      expect(run([row('f', 'fingers', 1)], [slot(1), slot(3)], [], { confirmed: [allDay('Crag')] }).sessions.map(dayOf)).toEqual([1]);
+    });
+
+    it('deleted confirmed sessions neither count nor occupy', () => {
+      const r = run([row('e', 'endurance', 1)], [slot(1)], [], { confirmed: [confirmedAt(1, ['e'], { status: 'deleted' })] });
+      expect(r.sessions.map(dayOf)).toEqual([1]);
+    });
+
+    it('unmetTarget counts confirmed placements', () => {
+      const r = run([row('e', 'endurance', 3)], [slot(1), slot(3)], [], { confirmed: [confirmedAt(1, ['e'])] });
+      expect(r.sessions.map(dayOf)).toEqual([3]);
+      expect(r.warnings.find((w) => w.kind === 'unmetTarget')).toMatchObject({ placed: 2, needed: 3 });
+    });
+
+    it('slotOverlaps', () => {
+      const s = { startTime: '18:00', endTime: '20:00', place: 'Gym' };
+      expect(slotOverlaps(s, { startTime: '19:59', endTime: '21:00', place: 'X' })).toBe(true);
+      expect(slotOverlaps(s, { startTime: '20:00', endTime: '21:00', place: 'Gym' })).toBe(false);
+      expect(slotOverlaps({ ...s, startTime: '', endTime: '' }, { startTime: '07:00', endTime: '08:00', place: ' gym ' })).toBe(true);
+    });
   });
 });

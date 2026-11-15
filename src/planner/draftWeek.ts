@@ -23,6 +23,19 @@ interface Slot extends TrainingSlot {
 
 const BLOCKING_CONTEXT = new Set(['busy', 'travel', 'competition']);
 
+/**
+ * Does a confirmed session take this slot (same date assumed)? Overlapping times; if either side
+ * has no times (all-day session or untimed slot), the same place.
+ */
+export function slotOverlaps(
+  slot: Pick<TrainingSlot, 'startTime' | 'endTime' | 'place'>,
+  session: Pick<PlannedSession, 'startTime' | 'endTime' | 'place'>,
+): boolean {
+  const timed = (x: { startTime: string; endTime: string }) => !!x.startTime && !!x.endTime;
+  if (timed(slot) && timed(session)) return session.startTime < slot.endTime && slot.startTime < session.endTime;
+  return (slot.place ?? '').trim().toLowerCase() === (session.place ?? '').trim().toLowerCase();
+}
+
 /** Longest run of consecutive days in `days` that contains `date`. */
 function runThrough(days: Set<string>, date: string): number {
   let n = 1;
@@ -39,7 +52,12 @@ function runThrough(days: Set<string>, date: string): number {
  *   confirmed sessions (nothing is ever drafted outside the week).
  * - A confirmed session's groups are resolved via rowIds -> block row group; if none of its rowIds
  *   resolve, its sessionType string is used as its group. Confirmed sessions with status 'deleted' are ignored.
- * - Confirmed sessions make their day a training day but do not occupy slot capacity.
+ * - Confirmed sessions make their day a training day.
+ * - Re-drafting after a partial confirm: each in-week confirmed (non-deleted) session counts once
+ *   toward every row in its rowIds (so only the remainder of timesPerWeek is drafted, and never a
+ *   second time on that date), and it occupies a slot on its date when their times overlap — or,
+ *   when either side has no times (all-day), when they share the place. Occupied slots are not reused.
+ *   unmetTarget's placed/needed include confirmed placements.
  */
 export function draftWeek(input: {
   block: PlannerBlock | null;
@@ -91,9 +109,25 @@ export function draftWeek(input: {
     for (const c of competitionDates) for (let i = 1; i <= taper.days; i++) blocked.add(addDays(c, -i));
   }
 
+  // In-week confirmed sessions: per-row placements already made, and the slots they occupy.
+  const inWeek = confirmed.filter((c) => c.status !== 'deleted' && dates.includes(c.date));
+  const confirmedRowDates = new Map<string, Set<string>>();
+  for (const c of inWeek) {
+    for (const id of new Set(c.rowIds ?? [])) {
+      let ds = confirmedRowDates.get(id);
+      if (!ds) confirmedRowDates.set(id, (ds = new Set()));
+      ds.add(c.date);
+    }
+  }
+  const confirmedCount = (rowId: string) =>
+    inWeek.filter((c) => (c.rowIds ?? []).includes(rowId)).length;
+  const occupied = (date: string, slot: TrainingSlot) =>
+    inWeek.some((c) => c.date === date && slotOverlaps(slot, c));
+
   const slots: Slot[] = (planning.slots ?? [])
     .map((s, i) => ({ s, i }))
     .filter(({ s }) => s.dayIndex >= 0 && s.dayIndex <= 6 && !blocked.has(dates[s.dayIndex]))
+    .filter(({ s }) => !occupied(dates[s.dayIndex], s))
     .map(({ s, i }) => ({ s, i, date: dates[s.dayIndex] }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.s.startTime.localeCompare(b.s.startTime) || a.i - b.i)
     .map(({ s, date }) => ({ ...s, date, groups: new Set<string>(), rows: [] }));
@@ -122,12 +156,16 @@ export function draftWeek(input: {
   };
 
   const needs = block.rows
-    .map((row, order) => ({ row, order, n: row.timesPerWeek?.[w] ?? 0 }))
+    .map((row, order) => {
+      const total = row.timesPerWeek?.[w] ?? 0;
+      const done = Math.min(total, confirmedCount(row.id));
+      return { row, order, total, done, n: total - done };
+    })
     .filter((x) => x.n > 0)
     .sort((a, b) => b.n - a.n || a.order - b.order);
 
-  for (const { row, n } of needs) {
-    const usedDates = new Set<string>();
+  for (const { row, n, total, done } of needs) {
+    const usedDates = new Set<string>(confirmedRowDates.get(row.id) ?? []);
     let placed = 0;
     for (let k = 0; k < n; k++) {
       const candidates = slots.filter(
@@ -152,9 +190,9 @@ export function draftWeek(input: {
         kind: 'unmetTarget',
         rowId: row.id,
         exercise: row.exercise,
-        placed,
-        needed: n,
-        message: `${row.exercise}: placed ${placed} of ${n} sessions (no suitable slot).`,
+        placed: done + placed,
+        needed: total,
+        message: `${row.exercise}: placed ${done + placed} of ${total} sessions (no suitable slot).`,
       });
     }
   }

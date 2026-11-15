@@ -188,3 +188,23 @@ export function useCoachOptIns(): { optIns: CalendarOptIn[]; loading: boolean } 
   );
   return { optIns: live.data, loading: live.loading };
 }
+
+/**
+ * Every planned session of the coach that is not in Google yet: sync.state 'pending' or 'error'
+ * (confirmed edits, and 'deleted' tombstones, which stay pending/error until removed). Any
+ * athlete, any date — the calendar sync's coach-wide queue, independent of the open week.
+ */
+export function useCoachUnsyncedSessions(): { sessions: PlannedSession[]; loading: boolean } {
+  const { user, userAccount } = useAuth();
+  const uid = user?.uid ?? '';
+  const teamId = userAccount?.teamId ?? '';
+  const key = uid && teamId && userAccount?.role === 'coach' ? `${teamId}|c|${uid}|unsynced` : null;
+  const live = useLive<PlannedSession>(key, (db) =>
+    query(
+      collection(db, 'teams', teamId, 'plannedSessions'),
+      where('coachId', '==', uid),
+      where('sync.state', 'in', ['pending', 'error']),
+    ),
+  );
+  return { sessions: live.data, loading: live.loading };
+}

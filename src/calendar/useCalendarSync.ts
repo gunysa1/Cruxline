@@ -3,6 +3,8 @@ import * as calendarApi from './calendarApi';
 import { getAccessToken, isCalendarConfigured, preloadGis } from './googleAuth';
 import {
   attemptKey,
+  groupOpsByAthlete,
+  mergeSyncSessions,
   optInAttemptKey,
   optInNeedsAction,
   optInsToSync,
@@ -11,8 +13,10 @@ import {
   runCalendarId,
   runSync,
   syncOptIn,
+  unsyncedSummary,
 } from './syncEngine';
 import {
+  clearPlanningCalendarId,
   getPlanning,
   recordOptInShare,
   removePlannedSession,
@@ -46,9 +50,9 @@ export interface CalendarSync {
   connected: boolean;
   needsReconnect: boolean;
   syncing: boolean;
-  /** Sessions (incl. tombstones) in the loaded window that are not in Google yet. */
+  /** Sessions (incl. tombstones) of ALL the coach's athletes that are not in Google yet. */
   unsynced: number;
-  /** First sync error message in the window, for a tooltip. */
+  /** First such sync error message, for a tooltip. */
   lastError: string;
   /** Athletes whose calendar share failed (and still needs action). */
   shareErrors: number;
@@ -68,6 +72,9 @@ interface Args {
   planning: AthletePlanning | null;
   sessions: PlannedSession[]; // raw, incl. 'deleted' tombstones
   loading: boolean;
+  /** Coach-wide sync.state pending/error sessions, any athlete/date (useCoachUnsyncedSessions). */
+  pendingSessions: PlannedSession[];
+  pendingLoading: boolean;
   /** The coach's current athletes (id + name for the calendar title). */
   athletes: { id: string; name: string }[];
   /** All of the coach's calendar opt-ins (useCoachOptIns), not only the selected athlete's. */
@@ -76,8 +83,9 @@ interface Args {
 }
 
 /**
- * Keeps the selected athlete's loaded sessions (usePlannerData window) in Google Calendar,
- * and every athlete's calendar share in line with their opt-in (each athlete's own calendar).
+ * Keeps every athlete's unsynced sessions in Google Calendar — the coach-wide pending/error
+ * queue plus the selected athlete's loaded window — each on THAT athlete's own calendar, and
+ * every athlete's calendar share in line with their opt-in (also on their own calendar).
  * Automatic runs only ever use a silent token; on failure it asks for "Reconnect" instead
  * of popping up a window. Debounced and single-flight; an attempt that failed is not
  * retried automatically until the session changes, the planner is reopened, or Retry.
@@ -112,11 +120,13 @@ export function useCalendarSync(args: Args): CalendarSync {
     failed.current.clear();
   }, [args.athleteId]);
 
+  const goneCalendars = useRef(new Set<string>());
+
   /** The calendar of `athleteId`, from this hook's cache or that athlete's OWN planning doc; created if missing. */
   const ensureCalendarFor = useCallback(
     async (teamId: string, coachId: string, athleteId: string, athleteName: string, planning: AthletePlanning | null) => {
       const known = runCalendarId(athleteId, planning, calendarIds.current);
-      if (known) return known;
+      if (known && !goneCalendars.current.has(known)) return known;
       const t = await getAccessToken({ interactive: false });
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
       const created = await calendarApi.createCalendar(t, `Cruxline · ${athleteName}`, tz);
@@ -127,15 +137,27 @@ export function useCalendarSync(args: Args): CalendarSync {
     [],
   );
 
+  /** Google says `calendarId` no longer exists (deleted by hand): forget it so it is recreated. */
+  const calendarGoneFor = useCallback(async (teamId: string, athleteId: string, calendarId: string) => {
+    goneCalendars.current.add(calendarId);
+    if (calendarIds.current.get(athleteId) === calendarId) calendarIds.current.delete(athleteId);
+    await clearPlanningCalendarId(teamId, athleteId, calendarId);
+  }, []);
+
   const runOnce = useCallback(async () => {
     const a = latest.current;
     if (!a.teamId) return;
-    const ops =
-      a.athleteId && !a.loading ? retryableOps(planSyncOps(a.sessions), failed.current, knownEventIds.current) : [];
+    // Coach-wide queue (any athlete, any date) + the selected athlete's loaded window.
+    const sources = mergeSyncSessions(
+      a.athleteId && !a.loading ? a.sessions : [],
+      a.pendingLoading ? [] : a.pendingSessions,
+    );
+    const ops = retryableOps(planSyncOps(sources), failed.current, knownEventIds.current);
+    const groups = groupOpsByAthlete(ops, a.athletes.map((x) => x.id), a.athleteId);
     const shares = a.optInsLoading
       ? []
       : optInsToSync(a.optIns, new Set(a.athletes.map((x) => x.id)), shareAttempts.current);
-    if (ops.length === 0 && shares.length === 0) return;
+    if (groups.length === 0 && shares.length === 0) return;
     setSyncing(true);
 
     try {
@@ -146,70 +168,84 @@ export function useCalendarSync(args: Args): CalendarSync {
     }
 
     // Everything below uses the run-start snapshot `a`, never latest.current (athlete may switch).
-    const { teamId, coachId, athleteId, athleteName, planning } = a;
-    const switched = () => latest.current.athleteId !== athleteId;
-    let calendarId = '';
+    const { teamId, coachId } = a;
     let tokenFailed = false;
-    const deps: Parameters<typeof runSync>[0] = {
-      getToken: async () => {
-        try {
-          return await getAccessToken({ interactive: false });
-        } catch (e) {
-          tokenFailed = true;
-          setNeedsReconnect(true);
-          throw e;
-        }
-      },
-      api: calendarApi,
-      ensureCalendar: async () => (calendarId = await ensureCalendarFor(teamId, coachId, athleteId, athleteName, planning)),
-      save: async (s) => {
-        if (s.sync.state === 'error') failed.current.set(s.id, attemptKey(s));
-        else failed.current.delete(s.id);
-        if (s.sync.state === 'synced' && s.sync.eventId) knownEventIds.current.set(s.id, s.sync.eventId);
-        const exists = await updateSessionSync(teamId, s.id, s.sync);
-        if (!exists && s.sync.state === 'synced' && s.sync.eventId && calendarId) {
-          // Deleted in Cruxline while its event was being created: don't leave the event behind.
-          try {
-            await calendarApi.deleteEvent(await getAccessToken({ interactive: false }), calendarId, s.sync.eventId);
-          } catch (e) {
-            console.error('calendar sync: orphan event cleanup failed', s.id, e);
-          }
-        }
-      },
-      remove: async (s) => {
-        knownEventIds.current.delete(s.id);
-        failed.current.delete(s.id);
-        await removePlannedSession(teamId, s.id);
-      },
+    const getToken = async () => {
+      try {
+        return await getAccessToken({ interactive: false });
+      } catch (e) {
+        tokenFailed = true;
+        setNeedsReconnect(true);
+        throw e;
+      }
     };
-    // One op at a time so a switch of athlete aborts the rest of this run without marking
-    // errors; the next run (for whichever athlete is selected) picks them up.
-    for (const op of ops) {
-      if (switched() || tokenFailed) break;
-      await runSync(deps, [op]);
+    /** THIS athlete's planning: the run-start snapshot only if it is theirs, else their own doc by id. */
+    const planningOf = async (athleteId: string): Promise<AthletePlanning | null> => {
+      if (calendarIds.current.has(athleteId)) return null; // cache wins in runCalendarId
+      if (a.planning && a.planning.athleteId === athleteId) return a.planning;
+      return getPlanning(teamId, athleteId);
+    };
+    const nameOf = (athleteId: string) => a.athletes.find((x) => x.id === athleteId)?.name ?? '';
+
+    // One group per athlete, each on that athlete's own calendar. A switch of the selected
+    // athlete does not abort the queue: every op already carries its own athlete.
+    for (const group of groups) {
+      if (tokenFailed) break;
+      const athleteId = group.athleteId;
+      let calendarId = '';
+      const deps: Parameters<typeof runSync>[0] = {
+        getToken,
+        api: calendarApi,
+        ensureCalendar: async () =>
+          (calendarId = await ensureCalendarFor(teamId, coachId, athleteId, nameOf(athleteId), await planningOf(athleteId))),
+        calendarGone: (gone) => calendarGoneFor(teamId, athleteId, gone),
+        save: async (s) => {
+          if (s.sync.state === 'error') failed.current.set(s.id, attemptKey(s));
+          else failed.current.delete(s.id);
+          if (s.sync.eventId) knownEventIds.current.set(s.id, s.sync.eventId);
+          const exists = await updateSessionSync(teamId, s.id, s.sync);
+          if (!exists && s.sync.state === 'synced' && s.sync.eventId && calendarId) {
+            // Deleted in Cruxline while its event was being created: don't leave the event behind.
+            try {
+              await calendarApi.deleteEvent(await getAccessToken({ interactive: false }), calendarId, s.sync.eventId);
+            } catch (e) {
+              console.error('calendar sync: orphan event cleanup failed', s.id, e);
+            }
+          }
+        },
+        remove: async (s) => {
+          knownEventIds.current.delete(s.id);
+          failed.current.delete(s.id);
+          await removePlannedSession(teamId, s.id);
+        },
+      };
+      for (const op of group.ops) {
+        if (tokenFailed) break;
+        await runSync(deps, [op]);
+      }
     }
 
     // Calendar sharing for every athlete that needs it, one at a time. Each uses THAT
     // athlete's calendar: cache, else their own planning doc fetched by id, else created.
-    // Never the selected athlete's planning (`planning` above) for anyone else.
+    // Never the selected athlete's planning for anyone else.
     for (const o of shares) {
       if (tokenFailed) break;
       shareAttempts.current.set(o.athleteId, optInAttemptKey(o));
-      const name = a.athletes.find((x) => x.id === o.athleteId)?.name ?? '';
       await syncOptIn(
         {
-          getToken: deps.getToken,
+          getToken,
           api: calendarApi,
           ensureCalendar: async () => {
             const own = calendarIds.current.has(o.athleteId) ? null : await getPlanning(teamId, o.athleteId);
-            return ensureCalendarFor(teamId, coachId, o.athleteId, name, own);
+            return ensureCalendarFor(teamId, coachId, o.athleteId, nameOf(o.athleteId), own);
           },
+          calendarGone: (gone) => calendarGoneFor(teamId, o.athleteId, gone),
           saveOptIn: (next) => recordOptInShare(teamId, next),
         },
         o,
       );
     }
-  }, [ensureCalendarFor]);
+  }, [ensureCalendarFor, calendarGoneFor]);
 
   const kick = useCallback(async () => {
     if (running.current) {
@@ -233,10 +269,22 @@ export function useCalendarSync(args: Args): CalendarSync {
 
   const active = configured && connected && !needsReconnect;
   useEffect(() => {
-    if (!active || args.loading || !args.athleteId) return;
+    if (!active || args.loading || args.pendingLoading) return;
     const timer = setTimeout(() => void kick(), DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [active, args.loading, args.athleteId, args.sessions, args.planning, args.optIns, args.optInsLoading, kickCount, kick]);
+  }, [
+    active,
+    args.loading,
+    args.pendingLoading,
+    args.athleteId,
+    args.sessions,
+    args.pendingSessions,
+    args.planning,
+    args.optIns,
+    args.optInsLoading,
+    kickCount,
+    kick,
+  ]);
 
   const connect = useCallback(() => {
     if (!configured) return;
@@ -264,11 +312,14 @@ export function useCalendarSync(args: Args): CalendarSync {
     setKickCount((n) => n + 1);
   }, []);
 
-  const { unsynced, lastError } = useMemo(() => {
-    const ops = planSyncOps(args.sessions);
-    const err = ops.find((o) => o.session.sync?.state === 'error')?.session.sync.error ?? '';
-    return { unsynced: ops.length, lastError: err };
-  }, [args.sessions]);
+  const { unsynced, lastError } = useMemo(
+    () =>
+      unsyncedSummary(
+        mergeSyncSessions(args.loading ? [] : args.sessions, args.pendingSessions),
+        new Set(args.athletes.map((x) => x.id)),
+      ),
+    [args.sessions, args.loading, args.pendingSessions, args.athletes],
+  );
 
   const { shareErrors, shareError } = useMemo(() => {
     const ids = new Set(args.athletes.map((x) => x.id));

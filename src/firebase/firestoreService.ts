@@ -38,6 +38,7 @@ import {
 import { createId, daysAgoIso, generateInviteCode, todayIso } from '../utils/climbing';
 import { db, handleFirestoreError, OperationType } from './config';
 import { buildTrainingSessionWrite, type SaveTrainingSessionParams } from './trainingSessionPayload';
+import { syncLinkedPlannerRecords } from '../planner/plannerService';
 
 function clampString(val: string, maxLen: number): string {
   return val.trim().slice(0, maxLen);
@@ -1263,6 +1264,12 @@ export async function syncLinkedAthleteRecords(params: {
   staffContacts?: SupportStaffMember[];
   seasonMilestones?: SeasonMilestone[];
 }): Promise<void> {
+  // Planner collections are not loaded here; re-point them by query (coach-only, once per link
+  // signature per page load). Runs as the team coach: this is only called from the coach branch.
+  void syncLinkedPlannerRecords(params.teamId, params.athletes).catch((error) =>
+    console.error('Background planner UID sync skipped:', error)
+  );
+
   const linkedByAthleteId = new Map<string, string>();
   const allLinkedUids: string[] = [];
 

@@ -722,6 +722,23 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
     }
 
+    // Coach re-points an athlete-owned planner doc (athleteDays, changeRequests, calendarOptIns)
+    // at the athlete profile's CURRENT account after a re-link. Only athleteUid (+ updatedAt) may
+    // change, and only to teams/{teamId}/athletes/{athleteId}.linkedUid; every other field,
+    // including the other identity fields and createdAt, stays frozen. (The doc validators
+    // require a valid uid, so an unlinked profile ('' linkedUid) can never be a target.)
+    function isPlannerCoachRepoint(teamId) {
+      return isVerified() &&
+        isValidId(teamId) &&
+        existing().coachId == request.auth.uid &&
+        isTeamCoach(teamId) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['athleteUid', 'updatedAt']) &&
+        exists(/databases/$(database)/documents/teams/$(teamId)/athletes/$(existing().athleteId)) &&
+        get(/databases/$(database)/documents/teams/$(teamId)/athletes/$(existing().athleteId)).data.coachId == request.auth.uid &&
+        incoming().athleteUid == get(/databases/$(database)/documents/teams/$(teamId)/athletes/$(existing().athleteId)).data.get('linkedUid', '');
+    }
+
     // -------------------------------------------------------------------------
     // User Accounts & Isolated PII
     // -------------------------------------------------------------------------
@@ -1594,13 +1611,20 @@ service cloud.firestore {
           isValidId(teamId) &&
           isValidId(dayId) &&
           isValidAthleteDay(incoming()) &&
-          isPlannerIdentityKept() &&
-          incoming().date == existing().date &&
-          existing().athleteUid == request.auth.uid &&
-          isLinkedAthlete(teamId, existing().athleteId, existing().coachId) &&
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'goal', 'summary', 'readiness', 'hasPainFlag', 'painNote', 'updatedAt'
-          ]);
+          (
+            // Action: Linked athlete edits own day
+            (
+              isPlannerIdentityKept() &&
+              incoming().date == existing().date &&
+              existing().athleteUid == request.auth.uid &&
+              isLinkedAthlete(teamId, existing().athleteId, existing().coachId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'goal', 'summary', 'readiness', 'hasPainFlag', 'painNote', 'updatedAt'
+              ])
+            ) ||
+            // Action: Coach re-points the day at the athlete's re-linked account
+            isPlannerCoachRepoint(teamId)
+          );
 
         allow delete: if isAdmin();
       }
@@ -1629,22 +1653,28 @@ service cloud.firestore {
           isValidId(teamId) &&
           isValidId(requestId) &&
           isValidChangeRequest(incoming()) &&
-          isPlannerIdentityKept() &&
-          existing().status == 'pending' &&
           (
-            // Action: Athlete withdraws own pending request
             (
-              existing().athleteUid == request.auth.uid &&
-              incoming().status == 'withdrawn' &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              isPlannerIdentityKept() &&
+              existing().status == 'pending' &&
+              (
+                // Action: Athlete withdraws own pending request
+                (
+                  existing().athleteUid == request.auth.uid &&
+                  incoming().status == 'withdrawn' &&
+                  incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                ) ||
+                // Action: Coach approves or rejects with optional reply
+                (
+                  existing().coachId == request.auth.uid &&
+                  isTeamCoach(teamId) &&
+                  incoming().status in ['approved', 'rejected'] &&
+                  incoming().diff(existing()).affectedKeys().hasOnly(['status', 'coachReply', 'updatedAt'])
+                )
+              )
             ) ||
-            // Action: Coach approves or rejects with optional reply
-            (
-              existing().coachId == request.auth.uid &&
-              isTeamCoach(teamId) &&
-              incoming().status in ['approved', 'rejected'] &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'coachReply', 'updatedAt'])
-            )
+            // Action: Coach re-points the request (any status) at the athlete's re-linked account
+            isPlannerCoachRepoint(teamId)
           );
 
         allow delete: if isAdmin();
@@ -1678,20 +1708,26 @@ service cloud.firestore {
           isValidId(teamId) &&
           isValidId(athleteId) &&
           isValidCalendarOptIn(incoming()) &&
-          isPlannerIdentityKept() &&
           (
-            // Action: Linked athlete toggles sharing or changes their email
             (
-              existing().athleteUid == request.auth.uid &&
-              isLinkedAthlete(teamId, existing().athleteId, existing().coachId) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'email', 'updatedAt'])
+              isPlannerIdentityKept() &&
+              (
+                // Action: Linked athlete toggles sharing or changes their email
+                (
+                  existing().athleteUid == request.auth.uid &&
+                  isLinkedAthlete(teamId, existing().athleteId, existing().coachId) &&
+                  incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'email', 'updatedAt'])
+                ) ||
+                // Action: Coach records calendar sharing outcome
+                (
+                  existing().coachId == request.auth.uid &&
+                  isTeamCoach(teamId) &&
+                  incoming().diff(existing()).affectedKeys().hasOnly(['state', 'aclRuleId', 'sharedEmail', 'error', 'updatedAt'])
+                )
+              )
             ) ||
-            // Action: Coach records calendar sharing outcome
-            (
-              existing().coachId == request.auth.uid &&
-              isTeamCoach(teamId) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['state', 'aclRuleId', 'sharedEmail', 'error', 'updatedAt'])
-            )
+            // Action: Coach re-points the opt-in at the athlete's re-linked account
+            isPlannerCoachRepoint(teamId)
           );
 
         allow delete: if isAdmin();
