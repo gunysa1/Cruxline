@@ -718,9 +718,9 @@ const relinkDone = new Map<string, string>(); // teamId -> athlete link signatur
  * re-linked account sees its plan and the old account loses access. Unlinked athletes are left
  * as-is (matches the legacy collections; the athlete-owned validators require a valid uid).
  *
- * Calendar opt-ins keep enabled/email/aclRuleId/sharedEmail: the Google share follows the
- * EMAIL, not the account, so the next coach sync changes nothing if the email is unchanged; the
- * new account can now edit the opt-in, and any email change/disable is then synced as usual.
+ * Calendar opt-ins are also switched off (enabled: false): the old account's share must not
+ * outlive the re-link. aclRuleId is kept, so the next coach sync removes the Google share; the
+ * new account opts in again (with its own email) if it wants the calendar.
  *
  * Queries are `athleteId == X && athleteUid != uid` (only mismatching docs are read). Runs once
  * per page load per link signature. Returns the number of docs rewritten.
@@ -749,6 +749,7 @@ export async function syncLinkedPlannerRecords(
             batch.update(d.ref, {
               athleteUid: uid,
               ...(c.assigned ? { assignedUids: [uid] } : {}),
+              ...(c.name === 'calendarOptIns' ? { enabled: false } : {}),
               updatedAt: serverTimestamp(),
             });
           }

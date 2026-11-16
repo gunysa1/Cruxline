@@ -17,7 +17,8 @@ import * as svc from '../../src/planner/plannerService';
 import { buildTrainingSessionWrite } from '../../src/firebase/trainingSessionPayload';
 import { buildPlannedLog } from '../../src/planner/athleteWeek';
 import type { TrainingSession } from '../../src/types/climbing';
-import type { PlannedSession } from '../../src/planner/types';
+import type { CalendarOptIn, PlannedSession } from '../../src/planner/types';
+import { optInNeedsAction } from '../../src/calendar/syncEngine';
 import { A1, A2, ATH1, ATH2, COACH, TEAM, createEnv, dbAs, seedDocs, seedTeam } from './setup';
 
 let env: RulesTestEnvironment;
@@ -818,31 +819,48 @@ describe('re-link re-point', () => {
     });
   });
 
-  for (const [name, path] of [['athleteDays', dayPath], ['changeRequests', reqPath], ['calendarOptIns', optPath]] as const) {
+  const OPT_OFF = { enabled: false };
+  for (const [name, path, base] of [
+    ['athleteDays', dayPath, {}],
+    ['changeRequests', reqPath, {}],
+    ['calendarOptIns', optPath, OPT_OFF],
+  ] as const) {
     it(`${name}: coach re-points athleteUid to the current linkedUid`, async () => {
-      await assertSucceeds(repoint(coach(), path, ATH1));
+      await assertSucceeds(repoint(coach(), path, ATH1, base));
     });
     it(`${name}: coach cannot re-point to any other uid`, async () => {
-      await assertFails(repoint(coach(), path, ATH2));
-      await assertFails(repoint(coach(), path, 'someoneElse'));
+      await assertFails(repoint(coach(), path, ATH2, base));
+      await assertFails(repoint(coach(), path, 'someoneElse', base));
     });
     it(`${name}: re-point branch cannot change any other field`, async () => {
-      await assertFails(repoint(coach(), path, ATH1, { athleteId: A2 }));
-      await assertFails(repoint(coach(), path, ATH1, { coachId: 'coach2' }));
-      await assertFails(repoint(coach(), path, ATH1, { createdAt: serverTimestamp() }));
+      await assertFails(repoint(coach(), path, ATH1, { ...base, athleteId: A2 }));
+      await assertFails(repoint(coach(), path, ATH1, { ...base, coachId: 'coach2' }));
+      await assertFails(repoint(coach(), path, ATH1, { ...base, createdAt: serverTimestamp() }));
     });
     it(`${name}: athletes cannot use the re-point branch`, async () => {
-      await assertFails(repoint(ath1(), path, ATH1));
-      await assertFails(repoint(old(), path, ATH1));
+      await assertFails(repoint(ath1(), path, ATH1, base));
+      await assertFails(repoint(old(), path, ATH1, base));
     });
   }
+
+  it('calendarOptIns: the re-point must switch sharing off and keep the share fields', async () => {
+    // Keeping the old account's share on is denied.
+    await assertFails(repoint(coach(), optPath, ATH1));
+    await assertFails(repoint(coach(), optPath, ATH1, { enabled: true }));
+    // Share fields stay for the sync to clean up; the coach cannot touch them here.
+    await assertFails(repoint(coach(), optPath, ATH1, { ...OPT_OFF, email: 'new@example.com' }));
+    await assertFails(repoint(coach(), optPath, ATH1, { ...OPT_OFF, aclRuleId: '' }));
+    await assertFails(repoint(coach(), optPath, ATH1, { ...OPT_OFF, sharedEmail: '' }));
+    await assertFails(repoint(coach(), optPath, ATH1, { ...OPT_OFF, state: 'pending' }));
+    // Other athlete-owned docs still cannot be given an "enabled" field via the re-point.
+    await assertFails(repoint(coach(), dayPath, ATH1, OPT_OFF));
+  });
 
   it('re-point branch rejects athlete-owned field changes', async () => {
     await assertFails(repoint(coach(), dayPath, ATH1, { goal: 'coach wrote this' }));
     await assertFails(repoint(coach(), reqPath, ATH1, { message: 'edited' }));
     await assertFails(repoint(coach(), reqPath, ATH1, { status: 'rejected' }));
-    await assertFails(repoint(coach(), optPath, ATH1, { enabled: false }));
-    await assertFails(repoint(coach(), optPath, ATH1, { aclRuleId: '' }));
+    await assertFails(repoint(coach(), optPath, ATH1, { enabled: true }));
   });
 
   it('an unrelated other team coach cannot re-point', async () => {
@@ -853,9 +871,9 @@ describe('re-link re-point', () => {
     // Before: the new account cannot edit (immutable athleteUid), the old one is no longer linked.
     await assertFails(updateDoc(doc(ath1(), dayPath), { summary: 'x', updatedAt: serverTimestamp() }));
     await repoint(coach(), dayPath, ATH1);
-    await repoint(coach(), optPath, ATH1);
+    await repoint(coach(), optPath, ATH1, OPT_OFF);
     await assertSucceeds(updateDoc(doc(ath1(), dayPath), { summary: 'Good', updatedAt: serverTimestamp() }));
-    await assertSucceeds(updateDoc(doc(ath1(), optPath), { enabled: false, updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(ath1(), optPath), { enabled: true, email: 'new@example.com', updatedAt: serverTimestamp() }));
     await assertFails(updateDoc(doc(old(), dayPath), { summary: 'old', updatedAt: serverTimestamp() }));
     await assertFails(updateDoc(doc(old(), optPath), { enabled: true, updatedAt: serverTimestamp() }));
     await assertFails(getDoc(doc(old(), dayPath)));
@@ -889,8 +907,10 @@ describe('re-link re-point', () => {
       expect((await get(p('plannedSessions', 'other')))?.athleteUid).toBe(ATH2);
       expect(await get(dayPath)).toMatchObject({ athleteUid: ATH1, goal: 'Stay relaxed' });
       expect(await get(reqPath)).toMatchObject({ athleteUid: ATH1, status: 'approved' });
-      // The share follows the email: aclRuleId / sharedEmail are kept.
-      expect(await get(optPath)).toMatchObject({ athleteUid: ATH1, aclRuleId: 'rule1', sharedEmail: 'ath1@example.com' });
+      // Sharing is switched off; aclRuleId is kept so the next coach sync removes the old share.
+      const opt = (await get(optPath)) as CalendarOptIn;
+      expect(opt).toMatchObject({ athleteUid: ATH1, enabled: false, aclRuleId: 'rule1', sharedEmail: 'ath1@example.com' });
+      expect(optInNeedsAction(opt)).toBe(true);
       // New account reads its plan; the old one lost access.
       await assertSucceeds(getDoc(doc(ath1(), p('plannerBlocks', 'blk1'))));
       await assertSucceeds(getDoc(doc(ath1(), p('plannedSessions', 'ps1'))));

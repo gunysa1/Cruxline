@@ -722,18 +722,31 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
     }
 
-    // Coach re-points an athlete-owned planner doc (athleteDays, changeRequests, calendarOptIns)
+    // Coach re-points an athlete-owned planner doc (athleteDays, changeRequests; calendarOptIns below)
     // at the athlete profile's CURRENT account after a re-link. Only athleteUid (+ updatedAt) may
     // change, and only to teams/{teamId}/athletes/{athleteId}.linkedUid; every other field,
     // including the other identity fields and createdAt, stays frozen. (The doc validators
     // require a valid uid, so an unlinked profile ('' linkedUid) can never be a target.)
     function isPlannerCoachRepoint(teamId) {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['athleteUid', 'updatedAt']) &&
+        isCoachRepointTarget(teamId);
+    }
+
+    // Calendar opt-in variant: the re-point also switches sharing OFF. The Google share was made
+    // for the OLD account's choice and email; the next coach sync removes it (aclRuleId is kept
+    // so the sync knows which share to delete) and the new account opts in again if it wants.
+    function isOptInCoachRepoint(teamId) {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['athleteUid', 'enabled', 'updatedAt']) &&
+        incoming().enabled == false &&
+        isCoachRepointTarget(teamId);
+    }
+
+    function isCoachRepointTarget(teamId) {
       return isVerified() &&
         isValidId(teamId) &&
         existing().coachId == request.auth.uid &&
         isTeamCoach(teamId) &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['athleteUid', 'updatedAt']) &&
         exists(/databases/$(database)/documents/teams/$(teamId)/athletes/$(existing().athleteId)) &&
         get(/databases/$(database)/documents/teams/$(teamId)/athletes/$(existing().athleteId)).data.coachId == request.auth.uid &&
         incoming().athleteUid == get(/databases/$(database)/documents/teams/$(teamId)/athletes/$(existing().athleteId)).data.get('linkedUid', '');
@@ -1726,8 +1739,8 @@ service cloud.firestore {
                 )
               )
             ) ||
-            // Action: Coach re-points the opt-in at the athlete's re-linked account
-            isPlannerCoachRepoint(teamId)
+            // Action: Coach re-points the opt-in at the athlete's re-linked account (sharing off)
+            isOptInCoachRepoint(teamId)
           );
 
         allow delete: if isAdmin();
