@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarPlus,
   Check,
@@ -62,6 +62,7 @@ export function TrainingPlansView({ onStartLoggedWorkout }: TrainingPlansViewPro
     athletes,
     mesocycles,
     trainingSheets,
+    sheetFeedback,
     weeklyCalendars,
     mobilityProtocols,
     staffContacts,
@@ -120,6 +121,20 @@ export function TrainingPlansView({ onStartLoggedWorkout }: TrainingPlansViewPro
     mesocycles.find((m) => m.id === selectedCycleId) || mesocycles[0] || null;
   const activeSheet =
     trainingSheets.find((s) => s.id === selectedSheetId) || trainingSheets[0] || null;
+  // Athlete feedback lives in sheetFeedback/{sheetId}; fall back to legacy rows[].weekFeedback.
+  const activeSheetFeedback = activeSheet
+    ? sheetFeedback.find((f) => f.sheetId === activeSheet.id) || null
+    : null;
+  const activeSheetRows = useMemo(
+    () =>
+      activeSheet
+        ? activeSheet.rows.map((r) => ({
+            ...r,
+            weekFeedback: activeSheetFeedback?.feedback?.[r.id] ?? r.weekFeedback,
+          }))
+        : [],
+    [activeSheet, activeSheetFeedback]
+  );
 
   useEffect(() => {
     if (!selectedCycleId && mesocycles.length > 0) {
@@ -143,7 +158,7 @@ export function TrainingPlansView({ onStartLoggedWorkout }: TrainingPlansViewPro
   useEffect(() => {
     if (activeSheet) {
       setFeedbackDraftRows(
-        activeSheet.rows.map((r) => ({
+        activeSheetRows.map((r) => ({
           ...r,
           weekTargets: [...r.weekTargets],
           weekFeedback: [...(r.weekFeedback || activeSheet.weekLabels.map(() => ''))],
@@ -153,7 +168,7 @@ export function TrainingPlansView({ onStartLoggedWorkout }: TrainingPlansViewPro
     } else {
       setFeedbackDraftRows([]);
     }
-  }, [activeSheet]);
+  }, [activeSheet, activeSheetRows]);
 
   const openNewBuilder = () => {
     setViewMode('weekly');
@@ -346,7 +361,13 @@ export function TrainingPlansView({ onStartLoggedWorkout }: TrainingPlansViewPro
         team.id,
         activeSheet.id,
         activeSheet.weekLabels.length,
-        feedbackDraftRows
+        feedbackDraftRows,
+        isCoach
+          ? undefined
+          : {
+              coachId: activeSheet.coachId,
+              assignedUids: activeSheet.assignedUids,
+            }
       );
       setFeedbackDirty(false);
       setFeedbackSavedToast(true);
@@ -942,7 +963,7 @@ export function TrainingPlansView({ onStartLoggedWorkout }: TrainingPlansViewPro
                     <button
                       type="button"
                       onClick={() =>
-                        exportTrainingSheetToXlsx(activeSheet, {
+                        exportTrainingSheetToXlsx({ ...activeSheet, rows: activeSheetRows }, {
                           categoryHeader: t('sheetCategoryCol'),
                           detailsHeader: t('sheetDetailsCol'),
                           feedbackHeader: t('feedbackColHeader'),

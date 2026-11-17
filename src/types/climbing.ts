@@ -112,6 +112,8 @@ export interface TrainingSession {
   exercisesOrRoutes: ExerciseOrRouteItem[];
   coachComments: string;
   athleteFeedback: string;
+  /** Set when the log answers "How did it go?" for a planned session; frozen after create. */
+  plannedSessionId?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -176,6 +178,18 @@ export interface TrainingSheet {
   hasFeedbackCols?: boolean;
   weekLabels: string[];
   rows: TrainingSheetRow[];
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+/** Athlete-written feedback for a training sheet; doc id == sheetId. */
+export interface SheetFeedback {
+  id: string;
+  teamId: string;
+  coachId: string;
+  sheetId: string;
+  assignedUids: string[];
+  feedback: Record<string, string[]>; // rowId -> per-week feedback
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

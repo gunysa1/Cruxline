@@ -37,6 +37,8 @@ import {
 } from '../types/climbing';
 import { createId, daysAgoIso, generateInviteCode, todayIso } from '../utils/climbing';
 import { db, handleFirestoreError, OperationType } from './config';
+import { buildTrainingSessionWrite, type SaveTrainingSessionParams } from './trainingSessionPayload';
+import { syncLinkedPlannerRecords } from '../planner/plannerService';
 
 function clampString(val: string, maxLen: number): string {
   return val.trim().slice(0, maxLen);
@@ -377,130 +379,16 @@ export async function updateTeamSettings(
   }
 }
 
-export async function saveTrainingSession(params: {
-  existingSession?: TrainingSession;
-  teamId: string;
-  coachId: string;
-  athleteId: string;
-  athleteUid: string;
-  authorUid: string;
-  actorRole: 'coach' | 'athlete';
-  date: string;
-  sessionType: SessionType;
-  durationMinutes: number;
-  rpe: number;
-  maxGradeIndex: number;
-  problemsAttempted: number;
-  problemsSent: number;
-  readinessScore: number;
-  exercisesOrRoutes: ExerciseOrRouteItem[];
-  coachComments: string;
-  athleteFeedback: string;
-}): Promise<string> {
-  const safeDuration = Math.round(
-    clampNum(params.durationMinutes, SCHEMA_LIMITS.MIN_DURATION, SCHEMA_LIMITS.MAX_DURATION)
-  );
-  const safeRpe = Math.round(clampNum(params.rpe, SCHEMA_LIMITS.MIN_RPE, SCHEMA_LIMITS.MAX_RPE));
-  const safeLoad = Math.round(clampNum(safeDuration * safeRpe, 1, 3600));
-  const safeMaxGrade = Math.round(clampNum(params.maxGradeIndex, 0, 17));
-  const safeAttempted = Math.round(clampNum(params.problemsAttempted, 0, 250));
-  const safeSent = Math.round(clampNum(params.problemsSent, 0, 250));
-  const safeReadiness = Math.round(clampNum(params.readinessScore, 1, 5));
-  const safeExercises = params.exercisesOrRoutes.slice(0, SCHEMA_LIMITS.MAX_EXERCISES).map((item) => ({
-    id: clampString(item.id, 64) || createId('ex'),
-    name: clampString(item.name, 100) || 'Climb / Exercise',
-    gradeIndex:
-      item.gradeIndex === null || item.gradeIndex === undefined
-        ? null
-        : Math.round(clampNum(item.gradeIndex, 0, 17)),
-    setsReps: clampString(item.setsReps || '', 40),
-    attempts: Math.round(clampNum(item.attempts, 0, 50)),
-    sent: Boolean(item.sent),
-  }));
-  const safeCoachComments = clampString(params.coachComments, SCHEMA_LIMITS.MAX_SESSION_COMMENT_LEN);
-  const safeAthleteFeedback = clampString(params.athleteFeedback, SCHEMA_LIMITS.MAX_SESSION_COMMENT_LEN);
-
-  if (params.existingSession) {
-    const sid = params.existingSession.id;
-    const path = `teams/${params.teamId}/sessions/${sid}`;
-    const isCoach = params.actorRole === 'coach';
-    const isAuthor = params.existingSession.authorUid === params.authorUid;
-
-    let payload: Record<string, unknown>;
-    if (isCoach) {
-      payload = {
-        athleteUid: params.athleteUid,
-        date: params.date,
-        sessionType: params.sessionType,
-        durationMinutes: safeDuration,
-        rpe: safeRpe,
-        load: safeLoad,
-        maxGradeIndex: safeMaxGrade,
-        problemsAttempted: safeAttempted,
-        problemsSent: safeSent,
-        readinessScore: safeReadiness,
-        exercisesOrRoutes: safeExercises,
-        coachComments: safeCoachComments,
-        updatedAt: serverTimestamp(),
-      };
-    } else if (isAuthor) {
-      payload = {
-        date: params.date,
-        sessionType: params.sessionType,
-        durationMinutes: safeDuration,
-        rpe: safeRpe,
-        load: safeLoad,
-        maxGradeIndex: safeMaxGrade,
-        problemsAttempted: safeAttempted,
-        problemsSent: safeSent,
-        readinessScore: safeReadiness,
-        exercisesOrRoutes: safeExercises,
-        athleteFeedback: safeAthleteFeedback,
-        updatedAt: serverTimestamp(),
-      };
-    } else {
-      payload = {
-        athleteFeedback: safeAthleteFeedback,
-        updatedAt: serverTimestamp(),
-      };
-    }
-
-    try {
-      await updateDoc(doc(db, 'teams', params.teamId, 'sessions', sid), payload);
-      return sid;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
-    }
-  } else {
-    const sid = createId('ses');
-    const path = `teams/${params.teamId}/sessions/${sid}`;
-    try {
-      await setDoc(doc(db, 'teams', params.teamId, 'sessions', sid), {
-        id: sid,
-        teamId: params.teamId,
-        coachId: params.coachId,
-        athleteId: params.athleteId,
-        athleteUid: params.athleteUid,
-        authorUid: params.authorUid,
-        date: params.date,
-        sessionType: params.sessionType,
-        durationMinutes: safeDuration,
-        rpe: safeRpe,
-        load: safeLoad,
-        maxGradeIndex: safeMaxGrade,
-        problemsAttempted: safeAttempted,
-        problemsSent: safeSent,
-        readinessScore: safeReadiness,
-        exercisesOrRoutes: safeExercises,
-        coachComments: params.actorRole === 'coach' ? safeCoachComments : '',
-        athleteFeedback: safeAthleteFeedback,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      return sid;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
-    }
+export async function saveTrainingSession(params: SaveTrainingSessionParams): Promise<string> {
+  const write = buildTrainingSessionWrite(params);
+  const path = `teams/${params.teamId}/sessions/${write.id}`;
+  const ref = doc(db, 'teams', params.teamId, 'sessions', write.id);
+  try {
+    if (write.mode === 'update') await updateDoc(ref, write.payload);
+    else await setDoc(ref, write.payload);
+    return write.id;
+  } catch (error) {
+    handleFirestoreError(error, write.mode === 'update' ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
@@ -784,12 +672,57 @@ export async function saveTrainingSheet(params: {
   }
 }
 
+/**
+ * Saves inline matrix feedback. Coaches write the legacy `rows[].weekFeedback`
+ * on the sheet; athletes write `sheetFeedback/{sheetId}` (they can no longer
+ * write the sheet itself).
+ */
 export async function updateTrainingSheetFeedback(
   teamId: string,
   sheetId: string,
   weekLabelsCount: number,
-  rows: TrainingSheetRow[]
+  rows: TrainingSheetRow[],
+  /** The sheet's current coachId / assignedUids (mirrored onto the feedback doc on every write). */
+  asAthlete?: { coachId: string; assignedUids: string[] }
 ): Promise<void> {
+  if (asAthlete) {
+    const fbPath = `teams/${teamId}/sheetFeedback/${sheetId}`;
+    const feedback: Record<string, string[]> = {};
+    for (const r of rows.slice(0, SCHEMA_LIMITS.MAX_SHEET_ROWS)) {
+      if (!r.id) continue;
+      feedback[r.id] = Array.from({ length: weekLabelsCount }, (_, idx) =>
+        clampString(r.weekFeedback?.[idx] || '', 120)
+      );
+    }
+    const ref = doc(db, 'teams', teamId, 'sheetFeedback', sheetId);
+    try {
+      // Decide create vs update from the server, not from the (possibly stale) local list.
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          feedback,
+          coachId: asAthlete.coachId,
+          assignedUids: asAthlete.assignedUids,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          id: sheetId,
+          teamId,
+          coachId: asAthlete.coachId,
+          sheetId,
+          assignedUids: asAthlete.assignedUids,
+          feedback,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, fbPath);
+    }
+    return;
+  }
+
   const path = `teams/${teamId}/trainingSheets/${sheetId}`;
   const safeRows = rows.slice(0, SCHEMA_LIMITS.MAX_SHEET_ROWS).map((r) => ({
     id: clampString(r.id, 64) || createId('row'),
@@ -935,14 +868,83 @@ export async function saveWeeklyCalendar(params: {
   }
 }
 
+/**
+ * Saves inline daily summary / pain edits. Coaches write the legacy calendar
+ * `days`; athletes write one `athleteDays/{athleteId}_{date}` doc per changed
+ * day (they can no longer write the calendar itself).
+ */
 export async function updateCalendarDaysOnly(
   teamId: string,
   calendarId: string,
   startDate: string,
-  days: WeeklyCalendarDay[]
+  days: WeeklyCalendarDay[],
+  asAthlete?: {
+    coachId: string;
+    athleteId: string;
+    athleteUid: string;
+    /** Days as currently displayed (athleteDays merged over legacy); only changed days are written. */
+    baselineDays: WeeklyCalendarDay[];
+    /** Dates that already have an athleteDays doc. */
+    existingDates: ReadonlySet<string>;
+  }
 ): Promise<void> {
-  const path = `teams/${teamId}/weeklyCalendars/${calendarId}`;
   const safeDays = normalizeCalendarDays(startDate, days);
+  if (asAthlete) {
+    const athPath = `teams/${teamId}/athleteDays`;
+    const baseDays = normalizeCalendarDays(startDate, asAthlete.baselineDays);
+    const batch = writeBatch(db);
+    let writes = 0;
+    for (const day of safeDays) {
+      const base = baseDays.find((b) => b.date === day.date);
+      const summary = day.athleteSummary.slice(0, 1000);
+      const painNote = day.painNote.slice(0, 500);
+      if (
+        base &&
+        base.athleteSummary === day.athleteSummary &&
+        base.hasPainFlag === day.hasPainFlag &&
+        base.painNote === day.painNote
+      ) {
+        continue;
+      }
+      const dayId = `${asAthlete.athleteId}_${day.date}`;
+      const ref = doc(db, 'teams', teamId, 'athleteDays', dayId);
+      if (asAthlete.existingDates.has(day.date)) {
+        batch.update(ref, {
+          summary,
+          hasPainFlag: day.hasPainFlag,
+          painNote,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(ref, {
+          id: dayId,
+          teamId,
+          coachId: asAthlete.coachId,
+          athleteId: asAthlete.athleteId,
+          athleteUid: asAthlete.athleteUid,
+          date: day.date,
+          // Goal stays coach-owned on the calendar; UI falls back to dailyGoal when empty.
+          goal: '',
+          summary,
+          readiness: null,
+          hasPainFlag: day.hasPainFlag,
+          painNote,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      writes += 1;
+    }
+    if (writes === 0) return;
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, athPath);
+    }
+    return;
+  }
+
+  const path = `teams/${teamId}/weeklyCalendars/${calendarId}`;
   try {
     await updateDoc(doc(db, 'teams', teamId, 'weeklyCalendars', calendarId), {
       days: safeDays,
@@ -1262,6 +1264,12 @@ export async function syncLinkedAthleteRecords(params: {
   staffContacts?: SupportStaffMember[];
   seasonMilestones?: SeasonMilestone[];
 }): Promise<void> {
+  // Planner collections are not loaded here; re-point them by query (coach-only, once per link
+  // signature per page load). Runs as the team coach: this is only called from the coach branch.
+  void syncLinkedPlannerRecords(params.teamId, params.athletes).catch((error) =>
+    console.error('Background planner UID sync skipped:', error)
+  );
+
   const linkedByAthleteId = new Map<string, string>();
   const allLinkedUids: string[] = [];
 

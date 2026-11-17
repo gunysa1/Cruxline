@@ -3,6 +3,8 @@ import { AuthGate } from './components/AuthGate';
 import { AthleteModal } from './components/drawers/AthleteModal';
 import { LogBenchmarkDrawer } from './components/drawers/LogBenchmarkDrawer';
 import { LogSessionDrawer, type SessionPrefill } from './components/drawers/LogSessionDrawer';
+import { CoachPlannerView } from './components/planner/CoachPlannerView';
+import { AthleteWeekView } from './components/planner/athlete/AthleteWeekView';
 import { Sidebar, type NavSection } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { AthletesView } from './components/views/AthletesView';
@@ -40,7 +42,7 @@ function WorkspaceApp() {
 
   useEffect(() => {
     if (userAccount) {
-      setActiveSection(userAccount.role === 'coach' ? 'overview' : 'plans');
+      setActiveSection(userAccount.role === 'coach' ? 'overview' : 'planner');
     }
   }, [userAccount]);
 
@@ -64,6 +66,7 @@ function WorkspaceApp() {
     athletes: t('navAthletes'),
     sessions: t('navSessions'),
     benchmarks: t('navBenchmarks'),
+    planner: isCoach ? t('navPlanner') : t('athWeekTitle'),
     plans: isCoach ? t('navPlansCoach') : t('navPlansAthlete'),
   };
 
@@ -163,6 +166,8 @@ function WorkspaceApp() {
               onOpenLogBenchmark={(type) => openLogBenchmark(undefined, type)}
             />
           )}
+
+          {activeSection === 'planner' && (isCoach ? <CoachPlannerView /> : <AthleteWeekView />)}
 
           {activeSection === 'plans' && (
             <TrainingPlansView

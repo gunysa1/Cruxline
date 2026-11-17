@@ -40,10 +40,8 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() && (
-        request.auth.token.email == 'gunysa1@amitaysadovsky.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isTeamCoach(teamId) {
@@ -146,7 +144,8 @@ service cloud.firestore {
           'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'authorUid',
           'date', 'sessionType', 'durationMinutes', 'rpe', 'load',
           'maxGradeIndex', 'problemsAttempted', 'problemsSent', 'readinessScore',
-          'exercisesOrRoutes', 'coachComments', 'athleteFeedback', 'createdAt', 'updatedAt'
+          'exercisesOrRoutes', 'coachComments', 'athleteFeedback', 'plannedSessionId',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.teamId) &&
@@ -166,6 +165,7 @@ service cloud.firestore {
         isValidExercisesList(data.exercisesOrRoutes) &&
         data.coachComments is string && data.coachComments.size() <= 1500 &&
         data.athleteFeedback is string && data.athleteFeedback.size() <= 1500 &&
+        (!('plannedSessionId' in data) || (data.plannedSessionId is string && data.plannedSessionId.size() <= 128)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -419,6 +419,340 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
+    // Planner Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidTimeStrOrEmpty(t) {
+      return t is string && (t == '' || t.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'));
+    }
+
+    function isValidDateStrOrEmpty(d) {
+      return d is string && (d == '' || isValidDateStr(d));
+    }
+
+    function isValidSessionType(t) {
+      return t in ['Limit Bouldering', 'Strength', 'Endurance', 'Technique', 'Board Climbing', 'Comp Simulation', 'Recovery'];
+    }
+
+    function isValidIdList(arr, maxSize) {
+      return arr is list && arr.size() <= maxSize && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidMapList(arr, maxSize) {
+      return arr is list && arr.size() <= maxSize && (arr.size() == 0 || arr[0] is map);
+    }
+
+    function isValidEmail(e) {
+      return e is string && e.size() <= 254 && e.matches('^[^@\\s]+@[^@\\s]+$');
+    }
+
+    // The signed-in user is the linked athlete of teams/{teamId}/athletes/{athleteId}
+    // and that athlete belongs to coachId.
+    function isLinkedAthlete(teamId, athleteId, coachId) {
+      return isValidId(athleteId) &&
+        exists(/databases/$(database)/documents/teams/$(teamId)/athletes/$(athleteId)) &&
+        get(/databases/$(database)/documents/teams/$(teamId)/athletes/$(athleteId)).data.linkedUid == request.auth.uid &&
+        get(/databases/$(database)/documents/teams/$(teamId)/athletes/$(athleteId)).data.coachId == coachId;
+    }
+
+    function isValidPlannerBlock(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'assignedUids', 'title',
+          'startDate', 'weekCount', 'weekLabels', 'rows', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'assignedUids', 'title',
+          'startDate', 'weekCount', 'weekLabels', 'rows', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidId(data.athleteId) &&
+        data.athleteUid is string && data.athleteUid.size() <= 128 &&
+        isValidAssignedUids(data.assignedUids) &&
+        data.title is string && data.title.size() <= 120 &&
+        isValidDateStr(data.startDate) &&
+        data.weekCount is int && data.weekCount >= 1 && data.weekCount <= 16 &&
+        data.weekLabels is list && data.weekLabels.size() == data.weekCount &&
+        isValidMapList(data.rows, 60) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlannedSessionSync(s) {
+      return s is map &&
+        s.keys().hasAll(['state', 'eventId', 'error', 'syncedHash']) &&
+        s.keys().hasOnly(['state', 'eventId', 'error', 'syncedHash']) &&
+        s.state in ['none', 'pending', 'synced', 'error'] &&
+        s.eventId is string && s.eventId.size() <= 1024 &&
+        s.error is string && s.error.size() <= 500 &&
+        s.syncedHash is string && s.syncedHash.size() <= 128;
+    }
+
+    function isValidPlannedSession(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'date', 'startTime', 'endTime',
+          'place', 'title', 'sessionType', 'rowIds', 'prescription', 'gradeRange', 'status',
+          'sync', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'date', 'startTime', 'endTime',
+          'place', 'title', 'sessionType', 'rowIds', 'prescription', 'gradeRange', 'status',
+          'sync', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidId(data.athleteId) &&
+        data.athleteUid is string && data.athleteUid.size() <= 128 &&
+        isValidDateStr(data.date) &&
+        isValidTimeStrOrEmpty(data.startTime) &&
+        isValidTimeStrOrEmpty(data.endTime) &&
+        data.place is string && data.place.size() <= 120 &&
+        data.title is string && data.title.size() <= 120 &&
+        isValidSessionType(data.sessionType) &&
+        isValidIdList(data.rowIds, 60) &&
+        data.prescription is string && data.prescription.size() <= 4000 &&
+        data.gradeRange is string && data.gradeRange.size() <= 40 &&
+        data.status in ['draft', 'confirmed', 'deleted'] &&
+        isValidPlannedSessionSync(data.sync) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlannerWeek(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'assignedUids', 'startDate',
+          'days', 'weeklyGoals', 'weeklyCoachNotes', 'weeklyStrengthSummary', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'assignedUids', 'startDate',
+          'days', 'weeklyGoals', 'weeklyCoachNotes', 'weeklyStrengthSummary', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidId(data.athleteId) &&
+        data.athleteUid is string && data.athleteUid.size() <= 128 &&
+        isValidAssignedUids(data.assignedUids) &&
+        isValidDateStr(data.startDate) &&
+        isValidWeekDays(data.days) &&
+        data.weeklyGoals is string && data.weeklyGoals.size() <= 2000 &&
+        data.weeklyCoachNotes is string && data.weeklyCoachNotes.size() <= 2000 &&
+        data.weeklyStrengthSummary is string && data.weeklyStrengthSummary.size() <= 2000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSheetFeedback(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'sheetId', 'assignedUids', 'feedback', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'sheetId', 'assignedUids', 'feedback', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidId(data.sheetId) &&
+        isValidAssignedUids(data.assignedUids) &&
+        data.feedback is map && data.feedback.size() <= 50 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // The signed-in user is assigned to teams/{teamId}/trainingSheets/{sheetId}.
+    function isAssignedToSheet(teamId, sheetId) {
+      return exists(/databases/$(database)/documents/teams/$(teamId)/trainingSheets/$(sheetId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/teams/$(teamId)/trainingSheets/$(sheetId)).data.assignedUids;
+    }
+
+    function isValidAthleteDay(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'date', 'goal', 'summary',
+          'readiness', 'hasPainFlag', 'painNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'date', 'goal', 'summary',
+          'readiness', 'hasPainFlag', 'painNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidId(data.athleteId) &&
+        isValidId(data.athleteUid) &&
+        isValidDateStr(data.date) &&
+        data.goal is string && data.goal.size() <= 1000 &&
+        data.summary is string && data.summary.size() <= 1000 &&
+        (data.readiness == null || (data.readiness is int && data.readiness >= 1 && data.readiness <= 5)) &&
+        data.hasPainFlag is bool &&
+        data.painNote is string && data.painNote.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChangeRequest(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'sessionIds', 'date', 'message',
+          'proposedDate', 'proposedStartTime', 'proposedEndTime', 'status', 'coachReply',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'sessionIds', 'date', 'message',
+          'proposedDate', 'proposedStartTime', 'proposedEndTime', 'status', 'coachReply',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidId(data.athleteId) &&
+        isValidId(data.athleteUid) &&
+        isValidIdList(data.sessionIds, 20) &&
+        isValidDateStr(data.date) &&
+        data.message is string && data.message.size() <= 1000 &&
+        isValidDateStrOrEmpty(data.proposedDate) &&
+        isValidTimeStrOrEmpty(data.proposedStartTime) &&
+        isValidTimeStrOrEmpty(data.proposedEndTime) &&
+        data.status in ['pending', 'approved', 'rejected', 'withdrawn'] &&
+        data.coachReply is string && data.coachReply.size() <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAthletePlanning(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'athleteId', 'slots', 'rules', 'maxGroupsPerSession',
+          'googleCalendarId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'athleteId', 'slots', 'rules', 'maxGroupsPerSession',
+          'googleCalendarId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidId(data.athleteId) &&
+        isValidMapList(data.slots, 30) &&
+        isValidMapList(data.rules, 20) &&
+        data.maxGroupsPerSession is int && data.maxGroupsPerSession >= 1 && data.maxGroupsPerSession <= 10 &&
+        data.googleCalendarId is string && data.googleCalendarId.size() <= 1024 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCalendarOptIn(data) {
+      return data.keys().hasAll([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'enabled', 'email', 'state',
+          'aclRuleId', 'sharedEmail', 'error', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'teamId', 'coachId', 'athleteId', 'athleteUid', 'enabled', 'email', 'state',
+          'aclRuleId', 'sharedEmail', 'error', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.teamId) &&
+        isValidId(data.coachId) &&
+        isValidId(data.athleteId) &&
+        isValidId(data.athleteUid) &&
+        data.enabled is bool &&
+        isValidEmail(data.email) &&
+        data.state in ['pending', 'shared', 'removed', 'error'] &&
+        data.aclRuleId is string && data.aclRuleId.size() <= 1024 &&
+        // Coach-owned: the email the ACL rule actually shares with ('' = none).
+        data.sharedEmail is string && data.sharedEmail.size() <= 254 &&
+        data.error is string && data.error.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Coach creates a coach-owned planner doc: id == doc id, own team, server timestamps.
+    function isPlannerCoachCreate(teamId, docId) {
+      return isVerified() &&
+        isValidId(teamId) &&
+        isValidId(docId) &&
+        incoming().id == docId &&
+        incoming().teamId == teamId &&
+        incoming().coachId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isTeamCoach(teamId);
+    }
+
+    // Coach updates a coach-owned planner doc: identity fields and createdAt are immutable.
+    function isPlannerCoachUpdate(teamId, docId) {
+      return isVerified() &&
+        isValidId(teamId) &&
+        isValidId(docId) &&
+        existing().coachId == request.auth.uid &&
+        incoming().id == existing().id &&
+        incoming().teamId == existing().teamId &&
+        incoming().coachId == existing().coachId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isTeamCoach(teamId);
+    }
+
+    function isPlannerCoachDelete(teamId, docId) {
+      return isVerified() && isValidId(teamId) && isValidId(docId) && (
+        (existing().coachId == request.auth.uid && isTeamCoach(teamId)) ||
+        isAdmin()
+      );
+    }
+
+    // Linked athlete creates an athlete-owned planner doc.
+    function isPlannerAthleteCreate(teamId, docId) {
+      return isVerified() &&
+        isValidId(teamId) &&
+        isValidId(docId) &&
+        incoming().id == docId &&
+        incoming().teamId == teamId &&
+        incoming().athleteUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isLinkedAthlete(teamId, incoming().athleteId, incoming().coachId);
+    }
+
+    // Identity fields shared by athlete-owned planner docs never change on update.
+    function isPlannerIdentityKept() {
+      return incoming().id == existing().id &&
+        incoming().teamId == existing().teamId &&
+        incoming().coachId == existing().coachId &&
+        incoming().athleteId == existing().athleteId &&
+        incoming().athleteUid == existing().athleteUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+    }
+
+    // Coach re-points an athlete-owned planner doc (athleteDays, changeRequests; calendarOptIns below)
+    // at the athlete profile's CURRENT account after a re-link. Only athleteUid (+ updatedAt) may
+    // change, and only to teams/{teamId}/athletes/{athleteId}.linkedUid; every other field,
+    // including the other identity fields and createdAt, stays frozen. (The doc validators
+    // require a valid uid, so an unlinked profile ('' linkedUid) can never be a target.)
+    function isPlannerCoachRepoint(teamId) {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['athleteUid', 'updatedAt']) &&
+        isCoachRepointTarget(teamId);
+    }
+
+    // Calendar opt-in variant: the re-point also switches sharing OFF. The Google share was made
+    // for the OLD account's choice and email; the next coach sync removes it (aclRuleId is kept
+    // so the sync knows which share to delete) and the new account opts in again if it wants.
+    function isOptInCoachRepoint(teamId) {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['athleteUid', 'enabled', 'updatedAt']) &&
+        incoming().enabled == false &&
+        isCoachRepointTarget(teamId);
+    }
+
+    function isCoachRepointTarget(teamId) {
+      return isVerified() &&
+        isValidId(teamId) &&
+        existing().coachId == request.auth.uid &&
+        isTeamCoach(teamId) &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/teams/$(teamId)/athletes/$(existing().athleteId)) &&
+        get(/databases/$(database)/documents/teams/$(teamId)/athletes/$(existing().athleteId)).data.coachId == request.auth.uid &&
+        incoming().athleteUid == get(/databases/$(database)/documents/teams/$(teamId)/athletes/$(existing().athleteId)).data.get('linkedUid', '');
+    }
+
+    // -------------------------------------------------------------------------
     // User Accounts & Isolated PII
     // -------------------------------------------------------------------------
     match /users/{uid} {
@@ -621,7 +955,10 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt']) &&
               exists(/databases/$(database)/documents/invites/$(existing().inviteCode)) &&
               get(/databases/$(database)/documents/invites/$(existing().inviteCode)).data.teamId == teamId &&
-              get(/databases/$(database)/documents/invites/$(existing().inviteCode)).data.athleteId == athleteId
+              get(/databases/$(database)/documents/invites/$(existing().inviteCode)).data.athleteId == athleteId &&
+              // The invite must be claimed by this user in the same batch,
+              // so a profile can never be linked without its invite code.
+              getAfter(/databases/$(database)/documents/invites/$(existing().inviteCode)).data.claimedByUid == request.auth.uid
             ) ||
             // Action: Claimed athlete updates own body weight or grade scale preference
             (
@@ -875,14 +1212,53 @@ service cloud.firestore {
                 'title', 'startLabel', 'targetAthleteId', 'targetAthleteUid',
                 'assignedUids', 'notes', 'hasFeedbackCols', 'weekLabels', 'rows', 'updatedAt'
               ])
-            ) ||
-            (
-              request.auth.uid in existing().assignedUids &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['rows', 'updatedAt'])
             )
+            // Athlete feedback lives in sheetFeedback/{sheetId}; athletes never write the sheet.
           );
 
         allow delete: if isVerified() && isValidId(teamId) && isValidId(sheetId) && (existing().coachId == request.auth.uid || isAdmin());
+      }
+
+      // Athlete feedback for a training sheet (id = sheetId; athlete-written, coach reads).
+      // Athlete access always follows the sheet's *current* assignedUids (the copy on this
+      // doc can lag), so athletes read per-doc via get and never list.
+      match /sheetFeedback/{sheetId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(sheetId) && (
+          existing().coachId == request.auth.uid ||
+          isAssignedToSheet(teamId, sheetId) ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && existing().coachId == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(sheetId) &&
+          isValidSheetFeedback(incoming()) &&
+          incoming().id == sheetId &&
+          incoming().sheetId == sheetId &&
+          incoming().teamId == teamId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isAssignedToSheet(teamId, sheetId) &&
+          incoming().coachId == get(/databases/$(database)/documents/teams/$(teamId)/trainingSheets/$(sheetId)).data.coachId &&
+          incoming().assignedUids == get(/databases/$(database)/documents/teams/$(teamId)/trainingSheets/$(sheetId)).data.assignedUids;
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(sheetId) &&
+          isValidSheetFeedback(incoming()) &&
+          incoming().updatedAt == request.time &&
+          isAssignedToSheet(teamId, sheetId) &&
+          // assignedUids / coachId may only be re-synced to the sheet's current values.
+          incoming().coachId == get(/databases/$(database)/documents/teams/$(teamId)/trainingSheets/$(sheetId)).data.coachId &&
+          incoming().assignedUids == get(/databases/$(database)/documents/teams/$(teamId)/trainingSheets/$(sheetId)).data.assignedUids &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['feedback', 'assignedUids', 'coachId', 'updatedAt']);
+
+        allow delete: if isVerified() && isValidId(teamId) && isValidId(sheetId) && (
+          (existing().coachId == request.auth.uid && isTeamCoach(teamId)) ||
+          isAdmin()
+        );
       }
 
       // Dated Weekly Calendars (with Inline Daily Summaries & Camp Mode)
@@ -928,12 +1304,8 @@ service cloud.firestore {
                 'assignedUids', 'isCampMode', 'weeklyGoals', 'weeklyCoachNotes',
                 'weeklyStrengthSummary', 'days', 'updatedAt'
               ])
-            ) ||
-            // Action: Linked athlete edits inline daily summary & pain flags
-            (
-              request.auth.uid in existing().assignedUids &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['days', 'updatedAt'])
             )
+            // Athlete daily summary & pain flags live in athleteDays; athletes never write the calendar.
           );
 
         allow delete: if isVerified() && isValidId(teamId) && isValidId(calendarId) && (existing().coachId == request.auth.uid || isAdmin());
@@ -1126,6 +1498,252 @@ service cloud.firestore {
           );
 
         allow delete: if isVerified() && isValidId(teamId) && isValidId(milestoneId) && (existing().coachId == request.auth.uid || isAdmin());
+      }
+
+      // -----------------------------------------------------------------------
+      // Planner: Training Blocks (coach-written; assigned athletes read)
+      // -----------------------------------------------------------------------
+      match /plannerBlocks/{blockId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(blockId) && (
+          isTeamCoach(teamId) ||
+          request.auth.uid in existing().assignedUids ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          isTeamCoach(teamId) ||
+          request.auth.uid in existing().assignedUids
+        );
+
+        allow create: if isPlannerCoachCreate(teamId, blockId) &&
+          isValidPlannerBlock(incoming());
+
+        allow update: if isPlannerCoachUpdate(teamId, blockId) &&
+          isValidPlannerBlock(incoming());
+
+        allow delete: if isPlannerCoachDelete(teamId, blockId);
+      }
+
+      // -----------------------------------------------------------------------
+      // Planner: Planned Sessions (coach-written; athlete reads own confirmed)
+      // Athlete queries must filter athleteUid == uid AND status == 'confirmed'.
+      // -----------------------------------------------------------------------
+      match /plannedSessions/{plannedSessionId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(plannedSessionId) && (
+          isTeamCoach(teamId) ||
+          (existing().athleteUid == request.auth.uid && existing().status == 'confirmed') ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          isTeamCoach(teamId) ||
+          (existing().athleteUid == request.auth.uid && existing().status == 'confirmed')
+        );
+
+        allow create: if isPlannerCoachCreate(teamId, plannedSessionId) &&
+          isValidPlannedSession(incoming());
+
+        // athleteId is frozen: a session can never be moved to another athlete.
+        // athleteUid may change (re-linking the athlete's account).
+        allow update: if isPlannerCoachUpdate(teamId, plannedSessionId) &&
+          incoming().athleteId == existing().athleteId &&
+          isValidPlannedSession(incoming());
+
+        allow delete: if isPlannerCoachDelete(teamId, plannedSessionId);
+      }
+
+      // -----------------------------------------------------------------------
+      // Planner: Weeks (coach-written; id = `${athleteId}_${startDate}`)
+      // -----------------------------------------------------------------------
+      match /plannerWeeks/{weekId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(weekId) && (
+          isTeamCoach(teamId) ||
+          request.auth.uid in existing().assignedUids ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          isTeamCoach(teamId) ||
+          request.auth.uid in existing().assignedUids
+        );
+
+        allow create: if isPlannerCoachCreate(teamId, weekId) &&
+          isValidPlannerWeek(incoming()) &&
+          weekId == incoming().athleteId + '_' + incoming().startDate;
+
+        allow update: if isPlannerCoachUpdate(teamId, weekId) &&
+          isValidPlannerWeek(incoming()) &&
+          weekId == incoming().athleteId + '_' + incoming().startDate;
+
+        allow delete: if isPlannerCoachDelete(teamId, weekId);
+      }
+
+      // -----------------------------------------------------------------------
+      // Planner: Athlete Planning Profile (coach-only; id = athleteId)
+      // -----------------------------------------------------------------------
+      match /athletePlanning/{athleteId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(athleteId) && (
+          isTeamCoach(teamId) ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && isTeamCoach(teamId);
+
+        allow create: if isPlannerCoachCreate(teamId, athleteId) &&
+          isValidAthletePlanning(incoming()) &&
+          incoming().athleteId == athleteId;
+
+        allow update: if isPlannerCoachUpdate(teamId, athleteId) &&
+          isValidAthletePlanning(incoming()) &&
+          incoming().athleteId == athleteId;
+
+        allow delete: if isPlannerCoachDelete(teamId, athleteId);
+      }
+
+      // -----------------------------------------------------------------------
+      // Planner: Athlete Days (athlete-written goal/summary/readiness/pain;
+      // id = `${athleteId}_${date}`; coach reads only)
+      // -----------------------------------------------------------------------
+      match /athleteDays/{dayId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(dayId) && (
+          isTeamCoach(teamId) ||
+          existing().athleteUid == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          isTeamCoach(teamId) ||
+          existing().athleteUid == request.auth.uid
+        );
+
+        allow create: if isPlannerAthleteCreate(teamId, dayId) &&
+          isValidAthleteDay(incoming()) &&
+          dayId == incoming().athleteId + '_' + incoming().date;
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(dayId) &&
+          isValidAthleteDay(incoming()) &&
+          (
+            // Action: Linked athlete edits own day
+            (
+              isPlannerIdentityKept() &&
+              incoming().date == existing().date &&
+              existing().athleteUid == request.auth.uid &&
+              isLinkedAthlete(teamId, existing().athleteId, existing().coachId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'goal', 'summary', 'readiness', 'hasPainFlag', 'painNote', 'updatedAt'
+              ])
+            ) ||
+            // Action: Coach re-points the day at the athlete's re-linked account
+            isPlannerCoachRepoint(teamId)
+          );
+
+        allow delete: if isAdmin();
+      }
+
+      // -----------------------------------------------------------------------
+      // Planner: Change Requests (athlete creates/withdraws; coach decides)
+      // -----------------------------------------------------------------------
+      match /changeRequests/{requestId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(requestId) && (
+          isTeamCoach(teamId) ||
+          existing().athleteUid == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          isTeamCoach(teamId) ||
+          existing().athleteUid == request.auth.uid
+        );
+
+        allow create: if isPlannerAthleteCreate(teamId, requestId) &&
+          isValidChangeRequest(incoming()) &&
+          incoming().status == 'pending' &&
+          incoming().coachReply == '';
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(requestId) &&
+          isValidChangeRequest(incoming()) &&
+          (
+            (
+              isPlannerIdentityKept() &&
+              existing().status == 'pending' &&
+              (
+                // Action: Athlete withdraws own pending request
+                (
+                  existing().athleteUid == request.auth.uid &&
+                  incoming().status == 'withdrawn' &&
+                  incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                ) ||
+                // Action: Coach approves or rejects with optional reply
+                (
+                  existing().coachId == request.auth.uid &&
+                  isTeamCoach(teamId) &&
+                  incoming().status in ['approved', 'rejected'] &&
+                  incoming().diff(existing()).affectedKeys().hasOnly(['status', 'coachReply', 'updatedAt'])
+                )
+              )
+            ) ||
+            // Action: Coach re-points the request (any status) at the athlete's re-linked account
+            isPlannerCoachRepoint(teamId)
+          );
+
+        allow delete: if isAdmin();
+      }
+
+      // -----------------------------------------------------------------------
+      // Planner: Google Calendar Opt-Ins (id = athleteId)
+      // Athlete owns enabled/email; coach owns state/aclRuleId/error.
+      // -----------------------------------------------------------------------
+      match /calendarOptIns/{athleteId} {
+        allow get: if isSignedIn() && isValidId(teamId) && isValidId(athleteId) && (
+          isTeamCoach(teamId) ||
+          existing().athleteUid == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          isTeamCoach(teamId) ||
+          existing().athleteUid == request.auth.uid
+        );
+
+        allow create: if isPlannerAthleteCreate(teamId, athleteId) &&
+          isValidCalendarOptIn(incoming()) &&
+          incoming().athleteId == athleteId &&
+          incoming().state == 'pending' &&
+          incoming().aclRuleId == '' &&
+          incoming().sharedEmail == '' &&
+          incoming().error == '';
+
+        allow update: if isVerified() &&
+          isValidId(teamId) &&
+          isValidId(athleteId) &&
+          isValidCalendarOptIn(incoming()) &&
+          (
+            (
+              isPlannerIdentityKept() &&
+              (
+                // Action: Linked athlete toggles sharing or changes their email
+                (
+                  existing().athleteUid == request.auth.uid &&
+                  isLinkedAthlete(teamId, existing().athleteId, existing().coachId) &&
+                  incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'email', 'updatedAt'])
+                ) ||
+                // Action: Coach records calendar sharing outcome
+                (
+                  existing().coachId == request.auth.uid &&
+                  isTeamCoach(teamId) &&
+                  incoming().diff(existing()).affectedKeys().hasOnly(['state', 'aclRuleId', 'sharedEmail', 'error', 'updatedAt'])
+                )
+              )
+            ) ||
+            // Action: Coach re-points the opt-in at the athlete's re-linked account (sharing off)
+            isOptInCoachRepoint(teamId)
+          );
+
+        allow delete: if isAdmin();
       }
     }
   }
