@@ -7,10 +7,10 @@ import {
   ClipboardList,
   Dumbbell,
   LogOut,
-  Mountain,
   Users,
   X,
 } from 'lucide-react';
+import { Logo } from './Logo';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { updateTeamSettings } from '../firebase/firestoreService';
@@ -76,7 +76,7 @@ export function Sidebar({
     <div className="flex flex-col h-full bg-white border-e border-slate-200 w-64">
       <div className="h-16 px-6 flex items-center justify-between border-b border-slate-200 shrink-0">
         <div className="flex items-center gap-2.5">
-          <Mountain className="w-5 h-5 text-blue-600 shrink-0" />
+          <Logo className="w-7 h-7 shrink-0" />
           <span className="font-display text-lg font-semibold tracking-tight text-slate-900 whitespace-nowrap">
             {t('brand')}
           </span>
