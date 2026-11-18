@@ -382,6 +382,14 @@ export function AuthGate() {
           )}
         </div>
       </div>
+      <nav className="max-w-4xl w-full mx-auto mt-6 flex justify-center gap-4 text-xs text-slate-500">
+        <a href="/privacy" className="hover:text-slate-900 underline-offset-2 hover:underline">
+          {t('privacyPolicy')}
+        </a>
+        <a href="/terms" className="hover:text-slate-900 underline-offset-2 hover:underline">
+          {t('termsOfService')}
+        </a>
+      </nav>
     </div>
   );
 }

@@ -31,7 +31,8 @@
             }
           ]
         }
-      ]
+      ],
+      "cleanUrls": true
     },
     {
       "site": "gen-lang-client-0990613312",
