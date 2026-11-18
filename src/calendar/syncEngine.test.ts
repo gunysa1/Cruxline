@@ -11,6 +11,7 @@ import {
   unsyncedSummary,
   optInAttemptKey,
   optInNeedsAction,
+  pendingShareRemovals,
   optInsToSync,
   planSyncOps,
   runSync,
@@ -277,6 +278,16 @@ function optDeps(api = fakeApi({ shareCalendar: vi.fn(async (_t: string, _c: str
     },
   };
 }
+
+describe('pendingShareRemovals', () => {
+  it('lists shares that must be removed: sharing off, or email changed; not live or absent shares', () => {
+    const live = optIn({ state: 'shared', aclRuleId: 'r1', sharedEmail: 'a@x.com', email: 'a@x.com', enabled: true });
+    const off = optIn({ athleteId: 'b', state: 'shared', aclRuleId: 'r2', sharedEmail: 'b@x.com', email: 'b@x.com', enabled: false });
+    const moved = optIn({ athleteId: 'c', state: 'shared', aclRuleId: 'r3', sharedEmail: 'old@x.com', email: 'new@x.com', enabled: true });
+    const none = optIn({ athleteId: 'd', enabled: false, aclRuleId: '' });
+    expect(pendingShareRemovals([live, off, moved, none]).map((o) => o.aclRuleId)).toEqual(['r2', 'r3']);
+  });
+});
 
 describe('optInNeedsAction', () => {
   it('covers the share / unshare / email-change cases', () => {

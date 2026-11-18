@@ -8,6 +8,7 @@ import {
   optInAttemptKey,
   optInNeedsAction,
   optInsToSync,
+  pendingShareRemovals,
   planSyncOps,
   retryableOps,
   runCalendarId,
@@ -51,7 +52,7 @@ function writeFlag(coachId: string): void {
   }
 }
 
-export type CalendarSyncHint = '' | 'loading' | 'connectFailed' | 'reconnect' | 'disconnectFailed';
+export type CalendarSyncHint = '' | 'loading' | 'connectFailed' | 'reconnect' | 'disconnectFailed' | 'disconnectShares';
 
 export interface CalendarSync {
   configured: boolean;
@@ -333,6 +334,26 @@ export function useCalendarSync(args: Args): CalendarSync {
     setConnected(false); // stops new sync runs
     // Let a run already in flight finish so it cannot write old-account ids after the reset.
     for (let i = 0; i < 60 && running.current; i++) await new Promise((r) => setTimeout(r, 500));
+    // Shares that should already be gone (sharing turned off / email changed) must be removed
+    // NOW, with this account's token: after the reset nothing would remember them.
+    const stale = pendingShareRemovals(latest.current.optIns);
+    if (stale.length) {
+      try {
+        const token = await getAccessToken({ interactive: false });
+        for (const o of stale) {
+          const calendarId =
+            calendarIds.current.get(o.athleteId) || (await getPlanning(teamId, o.athleteId))?.googleCalendarId || '';
+          if (calendarId) await calendarApi.unshareCalendar(token, calendarId, o.aclRuleId); // 404 = already gone
+        }
+      } catch (e) {
+        setConnected(true);
+        setNeedsReconnect(true);
+        setHint('disconnectShares');
+        setHintDetail(e instanceof Error ? e.message : String(e));
+        setDisconnecting(false);
+        return;
+      }
+    }
     try {
       await resetCalendarLinks(teamId, coachId);
     } catch (e) {

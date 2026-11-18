@@ -265,8 +265,8 @@ function CalendarSyncIndicator({ sync }: { sync: CalendarSync }) {
         ? t('calSyncReconnectHint')
         : sync.hint === 'connectFailed'
           ? `${t('calSyncConnectFailed')}${sync.hintDetail ? ` (${sync.hintDetail})` : ''}`
-          : sync.hint === 'disconnectFailed'
-            ? `${t('calSyncDisconnectFailed')}${sync.hintDetail ? ` (${sync.hintDetail})` : ''}`
+          : sync.hint === 'disconnectFailed' || sync.hint === 'disconnectShares'
+            ? `${t(sync.hint === 'disconnectShares' ? 'calSyncDisconnectShares' : 'calSyncDisconnectFailed')}${sync.hintDetail ? ` (${sync.hintDetail})` : ''}`
             : '';
   const onDisconnect = () => {
     if (window.confirm(t('calSyncDisconnectConfirm'))) void sync.disconnect();
@@ -348,7 +348,7 @@ function CalendarSyncIndicator({ sync }: { sync: CalendarSync }) {
           {t('calSyncDisconnect')}
         </button>
       )}
-      {sync.hint === 'disconnectFailed' && hintText && (
+      {!sync.needsReconnect && (sync.hint === 'disconnectFailed' || sync.hint === 'disconnectShares') && hintText && (
         <span className="text-xs text-red-600" role="status">{hintText}</span>
       )}
     </div>

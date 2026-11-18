@@ -424,6 +424,7 @@ export const UI_TEXT = {
     calSyncDisconnect: 'Disconnect',
     calSyncDisconnecting: 'Disconnecting Google Calendar…',
     calSyncDisconnectFailed: 'Could not disconnect. Try again.',
+    calSyncDisconnectShares: 'Not disconnected: some athletes\' calendar shares still need removing. Reconnect Google Calendar, then Disconnect again.',
     calSyncDisconnectConfirm:
       'Disconnect Google Calendar?\n\nCruxline stops syncing to this Google account and forgets its calendars. The calendars already there stay; delete them in Google Calendar if you no longer need them.\n\nThe next Google account you connect gets new calendars with every confirmed session, and athletes who opted in are shared again.',
     calSyncWindowNote: 'Only the weeks shown around this one are synced; other weeks sync when you open them.',
@@ -1140,6 +1141,7 @@ export const UI_TEXT = {
     calSyncDisconnect: 'ניתוק',
     calSyncDisconnecting: 'מנתק את יומן Google…',
     calSyncDisconnectFailed: 'הניתוק נכשל. נסו שוב.',
+    calSyncDisconnectShares: 'לא נותק: יש שיתופי יומן של ספורטאים שעדיין צריך להסיר. התחברו מחדש ליומן Google ואז נתקו שוב.',
     calSyncDisconnectConfirm:
       'לנתק את יומן Google?\n\nCruxline יפסיק לסנכרן לחשבון Google הזה וישכח את היומנים שלו. היומנים שכבר קיימים שם יישארו; אפשר למחוק אותם ביומן Google אם אין בהם צורך.\n\nחשבון Google הבא שתחברו יקבל יומנים חדשים עם כל האימונים המאושרים, והספורטאים שביקשו שיתוף יקבלו אותו שוב.',
     calSyncWindowNote: 'רק השבועות שמסביב לשבוע המוצג מסונכרנים; שבועות אחרים יסונכרנו כשתפתחו אותם.',
