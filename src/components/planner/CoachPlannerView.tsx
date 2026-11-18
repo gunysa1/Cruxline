@@ -264,7 +264,7 @@ function CalendarSyncIndicator({ sync }: { sync: CalendarSync }) {
       : sync.hint === 'reconnect'
         ? t('calSyncReconnectHint')
         : sync.hint === 'connectFailed'
-          ? t('calSyncConnectFailed')
+          ? `${t('calSyncConnectFailed')}${sync.hintDetail ? ` (${sync.hintDetail})` : ''}`
           : '';
 
   if (!sync.configured || !sync.connected) {

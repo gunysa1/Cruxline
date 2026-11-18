@@ -59,6 +59,8 @@ export interface CalendarSync {
   /** First such error message, for a tooltip. */
   shareError: string;
   hint: CalendarSyncHint;
+  /** Google's own error text for a failed Connect (shown under the hint). */
+  hintDetail: string;
   /** Call directly from a click handler (opens Google's popup inside the gesture). */
   connect: () => void;
   retry: () => void;
@@ -96,6 +98,7 @@ export function useCalendarSync(args: Args): CalendarSync {
   const [needsReconnect, setNeedsReconnect] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [hint, setHint] = useState<CalendarSyncHint>('');
+  const [hintDetail, setHintDetail] = useState('');
   const [kickCount, setKickCount] = useState(0);
 
   const latest = useRef(args);
@@ -289,6 +292,7 @@ export function useCalendarSync(args: Args): CalendarSync {
   const connect = useCallback(() => {
     if (!configured) return;
     setHint('');
+    setHintDetail('');
     // No await before this call: the popup must open inside the click gesture.
     getAccessToken({ interactive: true }).then(
       () => {
@@ -302,6 +306,7 @@ export function useCalendarSync(args: Args): CalendarSync {
       (e: unknown) => {
         const msg = e instanceof Error ? e.message : String(e);
         setHint(/still loading/i.test(msg) ? 'loading' : /permission not granted/i.test(msg) ? 'reconnect' : 'connectFailed');
+        setHintDetail(msg);
       },
     );
   }, [configured]);
@@ -327,5 +332,5 @@ export function useCalendarSync(args: Args): CalendarSync {
     return { shareErrors: errs.length, shareError: errs[0]?.error ?? '' };
   }, [args.optIns, args.athletes]);
 
-  return { configured, connected, needsReconnect, syncing, unsynced, lastError, shareErrors, shareError, hint, connect, retry };
+  return { configured, connected, needsReconnect, syncing, unsynced, lastError, shareErrors, shareError, hint, hintDetail, connect, retry };
 }
