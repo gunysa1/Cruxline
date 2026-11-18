@@ -628,6 +628,62 @@ export async function clearPlanningCalendarId(teamId: string, athleteId: string,
   }
 }
 
+/**
+ * Coach-only. Forget every link to the coach's current Google account ("Disconnect"):
+ * athletePlanning.googleCalendarId is cleared, confirmed sessions go back to a blank `pending`
+ * sync (so the next account gets them all), tombstones are dropped (their events live in the
+ * old account), and calendar shares go back to `pending` (enabled ones are re-shared from the
+ * next account). The old Google calendars themselves are left untouched.
+ * Returns the number of docs written.
+ */
+export async function resetCalendarLinks(teamId: string, coachId: string): Promise<number> {
+  const path = `teams/${teamId}`;
+  try {
+    const db = await getPlannerDb();
+    const byCoach = (name: string) => getDocs(query(col(db, teamId, name), where('coachId', '==', coachId)));
+    const [plans, sessions, optIns] = await Promise.all([
+      byCoach('athletePlanning'),
+      byCoach('plannedSessions'),
+      byCoach('calendarOptIns'),
+    ]);
+    type Write = (b: ReturnType<typeof writeBatch>) => void;
+    const writes: Write[] = [];
+    const now = serverTimestamp();
+    for (const d of plans.docs) {
+      if ((d.data() as AthletePlanning).googleCalendarId) {
+        writes.push((b) => b.update(d.ref, { googleCalendarId: '', updatedAt: now }));
+      }
+    }
+    for (const d of sessions.docs) {
+      const ps = d.data() as PlannedSession;
+      if (ps.status === 'deleted') {
+        writes.push((b) => b.delete(d.ref));
+      } else if (ps.status === 'confirmed') {
+        const sy = ps.sync;
+        if (sy.state !== 'pending' || sy.eventId || sy.syncedHash || sy.error) {
+          writes.push((b) =>
+            b.update(d.ref, { sync: { state: 'pending', eventId: '', error: '', syncedHash: '' }, updatedAt: now }),
+          );
+        }
+      }
+    }
+    for (const d of optIns.docs) {
+      const o = d.data() as CalendarOptIn;
+      if (o.aclRuleId || o.sharedEmail || o.error || o.state !== 'pending') {
+        writes.push((b) => b.update(d.ref, { state: 'pending', aclRuleId: '', sharedEmail: '', error: '', updatedAt: now }));
+      }
+    }
+    for (let i = 0; i < writes.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const w of writes.slice(i, i + 400)) w(batch);
+      await batch.commit();
+    }
+    return writes.length;
+  } catch (err) {
+    return fail(err, 'WRITE', path);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Calendar opt-in (athlete-written enabled/email)
 // ---------------------------------------------------------------------------

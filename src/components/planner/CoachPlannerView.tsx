@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
-import { CalendarCheck, CalendarX, ChevronLeft, ChevronRight, Copy, Plus, RefreshCw, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { CalendarCheck, CalendarX, ChevronLeft, ChevronRight, Copy, Plus, RefreshCw, Save, SlidersHorizontal, Trash2, Unlink } from 'lucide-react';
 import { SHARE_FORBIDDEN_ERROR } from '../../calendar/syncEngine';
 import { useCalendarSync, type CalendarSync } from '../../calendar/useCalendarSync';
 import { useAuth } from '../../context/AuthContext';
@@ -265,7 +265,21 @@ function CalendarSyncIndicator({ sync }: { sync: CalendarSync }) {
         ? t('calSyncReconnectHint')
         : sync.hint === 'connectFailed'
           ? `${t('calSyncConnectFailed')}${sync.hintDetail ? ` (${sync.hintDetail})` : ''}`
-          : '';
+          : sync.hint === 'disconnectFailed'
+            ? `${t('calSyncDisconnectFailed')}${sync.hintDetail ? ` (${sync.hintDetail})` : ''}`
+            : '';
+  const onDisconnect = () => {
+    if (window.confirm(t('calSyncDisconnectConfirm'))) void sync.disconnect();
+  };
+
+  if (sync.disconnecting) {
+    return (
+      <span className={`${chip} text-slate-500`} role="status">
+        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+        {t('calSyncDisconnecting')}
+      </span>
+    );
+  }
 
   if (!sync.configured || !sync.connected) {
     return (
@@ -327,6 +341,15 @@ function CalendarSyncIndicator({ sync }: { sync: CalendarSync }) {
             {t('calSyncRetry')}
           </button>
         )
+      )}
+      {!sync.syncing && (
+        <button type="button" className={btn} onClick={onDisconnect}>
+          <Unlink className="w-3.5 h-3.5" />
+          {t('calSyncDisconnect')}
+        </button>
+      )}
+      {sync.hint === 'disconnectFailed' && hintText && (
+        <span className="text-xs text-red-600" role="status">{hintText}</span>
       )}
     </div>
   );

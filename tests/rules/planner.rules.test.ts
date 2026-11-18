@@ -961,4 +961,37 @@ describe('calendar sync coach-wide queue', () => {
     // Next attempt stores a fresh calendar.
     expect(await svc.setPlanningCalendarId(TEAM, COACH, A1, 'calRecreated')).toBe('calRecreated');
   });
+
+  it('resetCalendarLinks (Disconnect) forgets the old account: calendars, events, tombstones, shares', async () => {
+    svc.setPlannerDb(coach());
+    const synced = { state: 'synced', eventId: 'evt1', error: '', syncedHash: 'h1' };
+    await seedDocs(env, {
+      [p('athletePlanning', A1)]: { ...planningData(), googleCalendarId: 'calOld', ...seeded() },
+      [p('plannedSessions', 'c1')]: { ...sessionData('c1'), sync: synced, ...seeded() },
+      [p('plannedSessions', 'c2')]: { ...sessionData('c2'), sync: { state: 'error', eventId: '', error: 'boom', syncedHash: '' }, ...seeded() },
+      [p('plannedSessions', 'd1')]: { ...sessionData('d1', 'draft'), ...seeded() },
+      [p('plannedSessions', 't1')]: { ...sessionData('t1', 'deleted'), sync: synced, ...seeded() },
+      [p('calendarOptIns', A1)]: { ...optInData('shared'), aclRuleId: 'rule1', sharedEmail: 'ath1@example.com', ...seeded() },
+    });
+    expect(await svc.resetCalendarLinks(TEAM, COACH)).toBe(5);
+    const get = async (path: string) => (await getDoc(doc(coach(), path))).data();
+    expect((await get(p('athletePlanning', A1)))?.googleCalendarId).toBe('');
+    const blank = { state: 'pending', eventId: '', error: '', syncedHash: '' };
+    expect((await get(p('plannedSessions', 'c1')))?.sync).toEqual(blank);
+    expect((await get(p('plannedSessions', 'c2')))?.sync).toEqual(blank);
+    expect((await get(p('plannedSessions', 'd1')))?.sync).toEqual(sessionData().sync); // drafts untouched
+    expect(await get(p('plannedSessions', 't1'))).toBeUndefined();
+    const opt = (await get(p('calendarOptIns', A1))) as CalendarOptIn;
+    expect(opt).toMatchObject({ enabled: true, email: 'ath1@example.com', state: 'pending', aclRuleId: '', sharedEmail: '' });
+    expect(optInNeedsAction(opt)).toBe(true); // re-shared from the next account
+    // Second run: nothing left to change.
+    expect(await svc.resetCalendarLinks(TEAM, COACH)).toBe(0);
+  });
+
+  it('resetCalendarLinks is coach-only', async () => {
+    await seedDocs(env, { [p('athletePlanning', A1)]: { ...planningData(), googleCalendarId: 'calOld', ...seeded() } });
+    svc.setPlannerDb(ath1());
+    await expect(svc.resetCalendarLinks(TEAM, COACH)).rejects.toThrow();
+    expect((await getDoc(doc(coach(), p('athletePlanning', A1)))).data()?.googleCalendarId).toBe('calOld');
+  });
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as calendarApi from './calendarApi';
-import { getAccessToken, isCalendarConfigured, preloadGis } from './googleAuth';
+import { getAccessToken, isCalendarConfigured, preloadGis, revokeAccess } from './googleAuth';
 import {
   attemptKey,
   groupOpsByAthlete,
@@ -20,6 +20,7 @@ import {
   getPlanning,
   recordOptInShare,
   removePlannedSession,
+  resetCalendarLinks,
   setPlanningCalendarId,
   updateSessionSync,
 } from '../planner/plannerService';
@@ -35,6 +36,13 @@ function readFlag(coachId: string): boolean {
     return false;
   }
 }
+function clearFlag(coachId: string): void {
+  try {
+    localStorage.removeItem(flagKey(coachId));
+  } catch {
+    /* storage unavailable */
+  }
+}
 function writeFlag(coachId: string): void {
   try {
     localStorage.setItem(flagKey(coachId), '1');
@@ -43,7 +51,7 @@ function writeFlag(coachId: string): void {
   }
 }
 
-export type CalendarSyncHint = '' | 'loading' | 'connectFailed' | 'reconnect';
+export type CalendarSyncHint = '' | 'loading' | 'connectFailed' | 'reconnect' | 'disconnectFailed';
 
 export interface CalendarSync {
   configured: boolean;
@@ -64,6 +72,10 @@ export interface CalendarSync {
   /** Call directly from a click handler (opens Google's popup inside the gesture). */
   connect: () => void;
   retry: () => void;
+  /** True while Disconnect is resetting the calendar links. */
+  disconnecting: boolean;
+  /** Stop syncing to the current Google account and forget its calendars (see resetCalendarLinks). */
+  disconnect: () => Promise<void>;
 }
 
 interface Args {
@@ -99,6 +111,7 @@ export function useCalendarSync(args: Args): CalendarSync {
   const [syncing, setSyncing] = useState(false);
   const [hint, setHint] = useState<CalendarSyncHint>('');
   const [hintDetail, setHintDetail] = useState('');
+  const [disconnecting, setDisconnecting] = useState(false);
   const [kickCount, setKickCount] = useState(0);
 
   const latest = useRef(args);
@@ -311,6 +324,40 @@ export function useCalendarSync(args: Args): CalendarSync {
     );
   }, [configured]);
 
+  const disconnect = useCallback(async () => {
+    const { teamId, coachId } = latest.current;
+    if (!teamId || !coachId) return;
+    setDisconnecting(true);
+    setHint('');
+    setHintDetail('');
+    setConnected(false); // stops new sync runs
+    // Let a run already in flight finish so it cannot write old-account ids after the reset.
+    for (let i = 0; i < 60 && running.current; i++) await new Promise((r) => setTimeout(r, 500));
+    try {
+      await resetCalendarLinks(teamId, coachId);
+    } catch (e) {
+      // Nothing was revoked yet: stay connected so the coach can try again.
+      setConnected(true);
+      setHint('disconnectFailed');
+      setHintDetail(e instanceof Error ? e.message : String(e));
+      setDisconnecting(false);
+      return;
+    }
+    clearFlag(coachId);
+    calendarIds.current.clear();
+    knownEventIds.current.clear();
+    failed.current.clear();
+    shareAttempts.current.clear();
+    goneCalendars.current.clear();
+    setNeedsReconnect(false);
+    try {
+      await revokeAccess();
+    } catch (e) {
+      console.error('calendar disconnect: revoke failed', e);
+    }
+    setDisconnecting(false);
+  }, []);
+
   const retry = useCallback(() => {
     failed.current.clear();
     shareAttempts.current.clear();
@@ -332,5 +379,5 @@ export function useCalendarSync(args: Args): CalendarSync {
     return { shareErrors: errs.length, shareError: errs[0]?.error ?? '' };
   }, [args.optIns, args.athletes]);
 
-  return { configured, connected, needsReconnect, syncing, unsynced, lastError, shareErrors, shareError, hint, hintDetail, connect, retry };
+  return { configured, connected, needsReconnect, syncing, unsynced, lastError, shareErrors, shareError, hint, hintDetail, connect, retry, disconnecting, disconnect };
 }
