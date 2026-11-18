@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ArrowRight, CheckCircle2, KeyRound, Mountain, ShieldCheck, Users } from 'lucide-react';
+import { ArrowRight, CheckCircle2, KeyRound, ShieldCheck, Users } from 'lucide-react';
+import { Logo } from './Logo';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import {
@@ -123,7 +124,7 @@ export function AuthGate() {
           <div>
             <div className="flex items-center justify-between gap-2.5 text-white">
               <div className="flex items-center gap-2.5">
-                <Mountain className="w-6 h-6 text-blue-400" />
+                <Logo className="w-8 h-8" />
                 <span className="font-display text-xl font-semibold tracking-tight">{t('brand')}</span>
               </div>
               <div className="flex items-center gap-1 p-0.5 bg-slate-800 rounded-md">

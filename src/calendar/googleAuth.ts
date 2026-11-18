@@ -19,6 +19,7 @@ export interface GisGlobal {
   accounts: {
     oauth2: {
       hasGrantedAllScopes?(r: TokenResponse, ...scopes: string[]): boolean;
+      revoke?(token: string, done?: () => void): void;
       initTokenClient(cfg: {
         client_id: string;
         scope: string;
@@ -175,4 +176,34 @@ export function getAccessToken(opts: { interactive: boolean }): Promise<string> 
     }),
     'silent',
   );
+}
+
+/**
+ * "Disconnect": revoke Cruxline's Google access (best effort) and drop the cached token.
+ * Without a live cached token a silent one is requested first; if that fails there is nothing
+ * to revoke from here (the user can still remove access at myaccount.google.com/connections).
+ */
+export async function revokeAccess(): Promise<void> {
+  let token = cached && Date.now() < cached.expiresAt ? cached.token : '';
+  if (!token) {
+    try {
+      token = await getAccessToken({ interactive: false });
+    } catch {
+      token = '';
+    }
+  }
+  cached = null;
+  inflightSilent = null;
+  inflightInteractive = null;
+  if (!token) return;
+  const gis = loadedGis ?? (await loadGis().catch(() => null));
+  const revoke = gis?.accounts.oauth2.revoke;
+  if (!gis || !revoke) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, 10_000);
+    revoke.call(gis.accounts.oauth2, token, () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }

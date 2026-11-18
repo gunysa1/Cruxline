@@ -214,6 +214,15 @@ export function optInNeedsAction(o: CalendarOptIn): boolean {
   return !!o.aclRuleId;
 }
 
+/**
+ * Opt-ins whose current Google share must be REMOVED (sharing turned off, or the email changed
+ * so the old address's share is stale). Disconnect removes these with the current account's
+ * token first: once the links are reset, nothing could delete them any more.
+ */
+export function pendingShareRemovals(optIns: CalendarOptIn[]): CalendarOptIn[] {
+  return optIns.filter((o) => !!o.aclRuleId && (!o.enabled || (o.sharedEmail ?? '') !== o.email));
+}
+
 /** Identity of a sharing attempt: the same inputs are expected to give the same outcome. */
 export function optInAttemptKey(o: CalendarOptIn): string {
   return `${o.enabled ? 1 : 0}|${o.email}|${o.aclRuleId}|${o.sharedEmail ?? ''}`;
